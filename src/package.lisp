@@ -29,6 +29,7 @@
            #:install-serdes-json-hooks
            #:json-serdes-backend
            #:make-json-serdes-backend
-           #:use-json-serdes-backend))
+           #:use-json-serdes-backend
+           #:write-python-json))
 
 (in-package #:json-protocol)
