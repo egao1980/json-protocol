@@ -1,0 +1,103 @@
+(in-package #:json-protocol/tests)
+
+;;;; ENCODE :STYLE :PYTHON against json.dumps output frozen by
+;;;; tools/gen-python-dumps.py (tests/python-dumps.sexp). Every case runs
+;;;; on both backends and must give the same bytes.
+
+(defun %py-special-float (name)
+  "Infinity / NaN for NAME, or NIL where the implementation cannot make one
+(the case is then skipped)."
+  (let ((inf #+sbcl sb-ext:double-float-positive-infinity
+             #+ecl (symbol-value (find-symbol "DOUBLE-FLOAT-POSITIVE-INFINITY" "EXT"))
+             #-(or sbcl ecl) nil))
+    (when inf
+      (cond ((string= name "inf") inf)
+            ((string= name "-inf") (- inf))
+            ((string= name "nan")
+             #+sbcl (sb-kernel:make-double-float -524288 0) ; quiet NaN
+             #-sbcl (ignore-errors (- inf inf)))))))
+
+(defun %py-build (spec)
+  "Lisp value for a case VALUE in the generator's notation."
+  (cond ((vectorp spec)
+         (if (stringp spec) spec (map 'vector #'%py-build spec)))
+        ((atom spec) spec)
+        ((eq (car spec) :codes) (map 'string #'code-char (cdr spec)))
+        ((eq (car spec) :float) (%py-special-float (second spec)))
+        ((eq (car spec) :hash)
+         (let ((table (make-hash-table :test #'equal)))
+           (loop for (k . v) in (cdr spec)
+                 do (setf (gethash (%py-build k) table) (%py-build v)))
+           table))
+        (t (mapcar (lambda (c) (cons (%py-build (car c)) (%py-build (cdr c))))
+                   spec))))
+
+(defun %py-cases ()
+  (with-open-file (in (asdf:system-relative-pathname
+                       "json-protocol" "tests/python-dumps.sexp")
+                      :external-format :utf-8)
+    (with-standard-io-syntax
+      (let ((*read-default-float-format* 'double-float)
+            (*package* (find-package '#:json-protocol/tests)))
+        (loop for form = (read in nil in)
+              until (eq form in)
+              collect form)))))
+
+(deftest-parametrize python-dumps-table
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  (with-backend (backend)
+    (let ((cases (%py-cases))
+          (failures '()))
+      (ok (> (length cases) 400))
+      (loop for (id spec options expected-spec) in cases
+            for value = (%py-build spec)
+            for expected = (%py-build expected-spec)
+            unless (and (null value) (consp spec) (eq (car spec) :float))
+              do (let ((got (handler-case (apply #'encode value options)
+                              (error (e) (format nil "ERROR: ~a" e)))))
+                   (unless (string= expected got)
+                     (push (list id expected got) failures))))
+      (ok (null failures)
+          (format nil "~d python cases differ~{~%  ~s~}" (length failures)
+                  (subseq failures 0 (min 10 (length failures))))))))
+
+(deftest-parametrize python-style-options
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  (with-backend (backend)
+    ;; Any option selects the python style; defaults stay compact.
+    (ok (string= "{\"a\":[1,2]}" (encode '(("a" 1 2)))))
+    (ok (string= "{\"a\": [1, 2]}" (encode '(("a" 1 2)) :style :python)))
+    (ok (string= "{\"b\": 1, \"a\": 2}" (encode '((:b . 1) (:a . 2)) :sort-keys nil)))
+    (ok (string= "{\"a\": 2, \"b\": 1}" (encode '((:b . 1) (:a . 2)) :sort-keys t)))
+    (ok (string= "\"é\"" (encode "é" :ensure-ascii nil)))
+    (ok (string= "\"\\u00e9\"" (encode "é" :style :python)))
+    ;; First duplicate wins, symbols downcase, plists are arrays.
+    (ok (string= "{\"k\": 1}" (encode '(("k" . 1) (:k . 2)) :style :python)))
+    (ok (string= "[\"a\", 1]" (encode (list "a" 1) :style :python)))
+    (ok (string= "0.5" (encode 1/2 :style :python)))
+    (ok (string= "0.1" (encode 0.1f0 :style :python)))
+    (ok (string= (format nil "{~%  \"a\": 1~%}")
+                 (with-output-to-string (s)
+                   (encode '(("a" . 1)) :stream s :indent 2))))
+    (ok (equalp (encoding-protocol:encode "[\"\\u00e9\"]")
+                (encode-to-octets #("é") :style :python)))
+    (ok (equalp (encoding-protocol:encode "[\"é\"]")
+                (encode-to-octets #("é") :ensure-ascii nil)))))
+
+(deftest python-style-errors
+  (let ((ht (make-hash-table :test #'equal)))
+    (setf (gethash "a" ht) 1 (gethash :a ht) 2)
+    (ok (signals (encode ht :style :python) 'json-encode-error)))
+  (ok (signals (encode (make-instance 'standard-object) :style :python)
+               'json-encode-error))
+  (ok (string= "[1, null]"
+               (handler-bind ((json-encode-error
+                                (lambda (c)
+                                  (declare (ignore c))
+                                  (use-value :null))))
+                 (encode (vector 1 (make-instance 'standard-object))
+                         :style :python))))
+  (ok (signals (encode #(1) :style :bogus) 'type-error))
+  #+sbcl
+  (ok (signals (encode sb-ext:double-float-positive-infinity :allow-nan nil)
+               'json-encode-error)))

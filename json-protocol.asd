@@ -1,5 +1,5 @@
 (defsystem "json-protocol"
-  :version "0.2.4"
+  :version "0.3.0"
   :description "CLOS JSON encode/decode protocol for cl-stack (RFC 8259); implements serdes-protocol"
   :author "egao1980"
   :license "MIT"
@@ -11,6 +11,7 @@
   :pathname "src"
   :components ((:file "package")
                (:file "conditions")
+               (:file "python")
                (:file "protocol")
                (:file "serdes"))
   :in-order-to ((test-op (test-op "json-protocol/tests"))))
@@ -26,6 +27,8 @@
                (:file "yason-test")
                (:file "conformance-test")
                (:file "serdes-test")
+               (:static-file "python-dumps.sexp")
+               (:file "python-test")
                (:file "deps-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)

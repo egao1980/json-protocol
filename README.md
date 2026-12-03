@@ -10,7 +10,7 @@ YAML 1.2 is a **superset of JSON**. [`yaml-protocol`](https://github.com/egao198
 | `json-backend-jzon` | **Default** — [com.inuoe.jzon](https://github.com/Zulu-Inuoe/jzon) |
 | `json-backend-yason` | Alternate — [yason](https://github.com/phmarek/yason) |
 
-OCI **0.2.3** (all three systems; alist key order guaranteed; octets decode through `encoding-protocol`; no decode size limits by default) — hard-implements [`serdes-protocol`](https://github.com/egao1980/serdes-protocol) `:json` (JSONL + event pull).  
+OCI **0.3.0** (all three systems; `:style :python` json.dumps output; alist key order guaranteed; octets decode through `encoding-protocol`; no decode size limits by default) — hard-implements [`serdes-protocol`](https://github.com/egao1980/serdes-protocol) `:json` (JSONL + event pull).  
 **Cookbook:** [json.md](https://github.com/egao1980/cl-stack/blob/main/docs/cookbooks/json.md) · [serdes.md](https://github.com/egao1980/cl-stack/blob/main/docs/cookbooks/serdes.md) · Brief: [json-protocol.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/json-protocol.md).
 
 ## Publish
@@ -44,6 +44,14 @@ Value mapping: objects → string-key hash-tables; arrays → vectors; `null` �
 ```lisp
 (json-protocol:encode '(("z" . 1) ("a" . (("y" . 2) ("b" . 3))) ("z" . 9)))
 ;; => "{\"z\":1,\"a\":{\"y\":2,\"b\":3}}"
+```
+
+**Python `json.dumps` output (`:style :python`):** byte for byte what `json.dumps` writes, the same on every backend (one writer in the protocol, `write-python-json`). Options take `json.dumps` defaults, and any of them selects the Python style: `:indent` (NIL, an integer or a string), `:item-separator` / `:key-separator` (`", "` and `": "`; `","` with `:indent`), `:ensure-ascii` (T; `\uXXXX`, surrogate pairs above the BMP), `:sort-keys` (code point order), `:allow-nan` (T: `NaN`, `Infinity`). Floats print as Python's `repr` (`1.0`, `1e-05`, `1e+16`, `-0.0`). `encode-to-octets` takes the same options. Tests compare against frozen `json.dumps` output (`tools/gen-python-dumps.py`).
+
+```lisp
+;; transformers' tojson: json.dumps(x, ensure_ascii=False, indent=2)
+(json-protocol:encode '(("role" . "user") ("content" . "héllo")) :style :python :ensure-ascii nil :indent 2)
+(json-protocol:encode '(("b" . 1) ("a" . 2)) :sort-keys t) ; => "{\"a\": 2, \"b\": 1}"
 ```
 
 ## License

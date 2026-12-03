@@ -18,7 +18,8 @@
 ;;;                the key strings), never MAPHASH order. Two keys that name
 ;;;                the same member (:a and "a") signal JSON-ENCODE-ERROR.
 ;;;   plist      → not an object: a plist is a list, so it encodes as an array.
-;;; Output is compact: no whitespace between tokens.
+;;; Output is compact: no whitespace between tokens. ENCODE :STYLE :PYTHON
+;;; writes json.dumps output instead (python.lisp).
 
 (defvar *json-backend* nil
   "Current JSON backend object (satisfies BACKEND-ENCODE / BACKEND-DECODE).")
@@ -86,15 +87,45 @@ has no limits of its own."
 (defun false-p (object)
   (and (null object) (not (eq object :null))))
 
-(defun encode (value &key stream (false-nil nil))
-  "Encode VALUE via *JSON-BACKEND*. Returns a string unless STREAM is given.
+(defun encode (value &key stream (false-nil nil) (style :compact)
+                       (indent nil indent-p)
+                       (item-separator nil item-separator-p)
+                       (key-separator nil key-separator-p)
+                       (ensure-ascii t ensure-ascii-p)
+                       (sort-keys nil sort-keys-p)
+                       (allow-nan t allow-nan-p))
+  "Encode VALUE. Returns a string unless STREAM is given.
 Encoding is deterministic on every backend and implementation: an alist
 encodes as an object in alist order (first occurrence of a duplicate key
 wins), nested alists included; a hash-table encodes in sorted key order
-(STRING<), never MAPHASH order. Output is compact."
-  (unless *json-backend*
-    (error 'json-encode-error :message "*json-backend* is unbound — load json-backend-jzon"))
-  (backend-encode *json-backend* value :stream stream :false-nil false-nil))
+(STRING<), never MAPHASH order.
+
+STYLE :COMPACT (the default) writes compact output via *JSON-BACKEND*.
+STYLE :PYTHON writes exactly what Python's json.dumps writes, through
+WRITE-PYTHON-JSON (the same bytes on every backend). Its options take
+json.dumps's defaults and any of them selects :PYTHON: INDENT,
+ITEM-SEPARATOR / KEY-SEPARATOR (\", \" and \": \"; \",\" with INDENT),
+ENSURE-ASCII (T), SORT-KEYS (NIL), ALLOW-NAN (T). transformers' tojson is
+(encode x :style :python :ensure-ascii nil :indent indent)."
+  (check-type style (member :compact :python))
+  (if (or (eq style :python) indent-p item-separator-p key-separator-p
+          ensure-ascii-p sort-keys-p allow-nan-p)
+      (flet ((run (s)
+               (write-python-json value s
+                                  :indent indent
+                                  :item-separator item-separator
+                                  :key-separator key-separator
+                                  :ensure-ascii ensure-ascii
+                                  :sort-keys sort-keys
+                                  :allow-nan allow-nan)))
+        (if stream
+            (progn (run stream) (values))
+            (with-output-to-string (s) (run s))))
+      (progn
+        (unless *json-backend*
+          (error 'json-encode-error
+                 :message "*json-backend* is unbound — load json-backend-jzon"))
+        (backend-encode *json-backend* value :stream stream :false-nil false-nil))))
 
 (defun decode (source &key (max-string-length *json-max-string-length*)
                           (max-depth *json-max-depth*))
@@ -108,9 +139,13 @@ either signals JSON-PARSE-LIMIT-ERROR."
   (backend-decode *json-backend* source
                   :max-string-length max-string-length :max-depth max-depth))
 
-(defun encode-to-octets (value &key (false-nil nil))
-  "UTF-8 octets of (ENCODE VALUE)."
-  (encoding-protocol:encode (encode value :false-nil false-nil)))
+(defun encode-to-octets (value &rest options
+                         &key false-nil style indent item-separator key-separator
+                           ensure-ascii sort-keys allow-nan)
+  "UTF-8 octets of (ENCODE VALUE ...), taking ENCODE's options but STREAM."
+  (declare (ignore false-nil style indent item-separator key-separator
+                   ensure-ascii sort-keys allow-nan))
+  (encoding-protocol:encode (apply #'encode value options)))
 
 (defun decode-octets (octets &key (max-string-length *json-max-string-length*)
                                   (max-depth *json-max-depth*))
