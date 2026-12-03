@@ -81,8 +81,11 @@ as X (a FORMAT float); DIGITS / POINT when none shorter does."
          (reads-back-p (d p)
            (with-standard-io-syntax
                (let ((*read-eval* nil))
-                 (= x (read-from-string
-                       (format nil "0.~A~A~D" d (if (eq format 'single-float) "f" "d") p)))))))
+                 (eql x (handler-case
+                            (read-from-string
+                             (format nil "0.~A~A~D" d (if (eq format 'single-float) "f" "d") p))
+                          ;; A rounding past the largest float does not read back.
+                          ((or reader-error arithmetic-error) () nil)))))))
     (loop for k from 1 below (length digits)
           do (multiple-value-bind (d p) (rounded k)
                (when (reads-back-p d p)
@@ -92,8 +95,9 @@ as X (a FORMAT float); DIGITS / POINT when none shorter does."
 (defun %py-float-digits (x)
   "Shortest round-trip decimal digits of positive finite non-zero float X:
 DIGITS (no leading or trailing zeros) and POINT, with X = 0.DIGITS * 10^POINT.
-Read off the printer; where the printer is not always shortest (ECL prints
-denormals with 16 digits) the shortest rounding that reads back as X wins."
+Read off the printer, then shortened: printers are not always shortest
+(ECL and SBCL 2.6.7 print denormals such as 5e-324 with 17 digits),
+so the shortest rounding that reads back as X wins."
   (let* ((format (if (typep x 'single-float) 'single-float 'double-float))
          (text (with-standard-io-syntax
                    (let ((*read-default-float-format* format))
@@ -107,11 +111,9 @@ denormals with 16 digits) the shortest rounding that reads back as X wins."
          (point (+ (length int-part) exponent))
          (start (or (position #\0 digits :test-not #'char=) (length digits)))
          (end (1+ (or (position #\0 digits :test-not #'char= :from-end t) -1))))
-    (setf digits (subseq digits start (max start end))
-          point (- point start))
-    ;; SBCL's printer is shortest round trip already.
-    #+sbcl (progn format (values digits point))
-    #-sbcl (%py-shortest-digits x format digits point)))
+    (%py-shortest-digits x format
+                         (subseq digits start (max start end))
+                         (- point start))))
 
 (defun %py-write-float (x stream allow-nan)
   "Write float X as Python's repr: fixed notation for 1e-4 <= |X| < 1e16
