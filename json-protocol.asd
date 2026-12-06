@@ -18,7 +18,7 @@
 
 (defsystem "json-protocol/tests"
   :depends-on ("json-protocol" "json-backend-jzon" "json-backend-yason"
-               (:version "serdes-protocol" "0.2.0") "rove")
+               (:version "serdes-protocol" "0.4.0") "rove")
   :pathname "tests"
   :serial t
   :components ((:file "package")

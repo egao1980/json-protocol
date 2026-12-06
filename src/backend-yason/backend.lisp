@@ -110,6 +110,24 @@ encoder, so alist order is kept and nested alists stay objects."
      (map 'vector #'%from-yason value))
     (t value)))
 
+(defun %json-whitespace-p (char)
+  (member char '(#\Space #\Tab #\Linefeed #\Return)))
+
+(defun %parse-one-document (text)
+  "Parse TEXT as one JSON value: yason stops after the first value, so only
+JSON whitespace may follow it (#35)."
+  (with-input-from-string (in text)
+    (prog1 (yason:parse in
+                        :object-as :hash-table
+                        :json-arrays-as-vectors t
+                        :json-nulls-as-keyword t)
+      (loop for char = (read-char in nil nil)
+            while char
+            unless (%json-whitespace-p char)
+              do (error 'json-parse-error
+                        :message (format nil "trailing content after the JSON value: ~S"
+                                         char))))))
+
 (defmethod backend-decode ((backend yason-backend) source
                            &key max-string-length max-depth)
   (let ((*read-default-float-format* 'double-float)
@@ -124,11 +142,7 @@ encoder, so alist order is kept and nested alists stay objects."
     ;; yason's parser has no string or depth limits: check the result.
     (handler-case
         (check-decode-limits
-         (%from-yason
-          (yason:parse text
-                       :object-as :hash-table
-                       :json-arrays-as-vectors t
-                       :json-nulls-as-keyword t))
+         (%from-yason (%parse-one-document text))
          :max-string-length max-string-length
          :max-depth max-depth)
       (json-error (e) (error e))
