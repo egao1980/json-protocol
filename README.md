@@ -11,6 +11,7 @@ YAML 1.2 is a **superset of JSON**. [`yaml-protocol`](https://github.com/egao198
 | `json-backend-yason` | Alternate — [yason](https://github.com/phmarek/yason) |
 
 OCI **0.3.0** (all three systems; `:style :python` json.dumps output; alist key order guaranteed; octets decode through `encoding-protocol`; no decode size limits by default) — hard-implements [`serdes-protocol`](https://github.com/egao1980/serdes-protocol) `:json` (JSONL + event pull).  
+Backends **0.3.1**: jzon event reads keep the depth limit across `parse-next-event` and `parse-next-element`; `close-event-parser` closes a pathname source (serdes-protocol 0.4.0). yason `decode` rejects content after the value.  
 **Cookbook:** [json.md](https://github.com/egao1980/cl-stack/blob/main/docs/cookbooks/json.md) · [serdes.md](https://github.com/egao1980/cl-stack/blob/main/docs/cookbooks/serdes.md) · Brief: [json-protocol.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/json-protocol.md).
 
 ## Publish
@@ -25,7 +26,7 @@ OCI **0.3.0** (all three systems; `:style :python` json.dumps output; alist key 
 (stack-json:decode "{\"a\":false}")                 ; nick; "a" → NIL
 ```
 
-**Decode limits:** none by default — strings of any length, nesting to the backend's cap (jzon 65535), since JSON-RPC peers (ACP, MCP) carry whole files. Cap untrusted input per call or by binding a special; past a limit `decode` signals `json-parse-limit-error` (both a `json-parse-error` and a `json-limit-error`; `json-limit-error-limit` → `:max-string-length` / `:max-depth`). The jzon event parser uses the same specials.
+**Decode limits:** none by default — strings of any length, nesting to the backend's cap (jzon 65535), since JSON-RPC peers (ACP, MCP) carry whole files. Cap untrusted input per call or by binding a special; past a limit `decode` signals `json-parse-limit-error` (both a `json-parse-error` and a `json-limit-error`; `json-limit-error-limit` → `:max-string-length` / `:max-depth`). The jzon event parser uses the same specials, for events and elements alike.
 
 ```lisp
 (json-protocol:decode text :max-string-length (* 16 1024 1024) :max-depth 64)

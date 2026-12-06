@@ -56,3 +56,119 @@
     (multiple-value-bind (ev val) (serdes-protocol:parse-next-event parser)
       (ok (eq :value ev))
       (ok (string= big val)))))
+
+;;; #34: event reads honour the parser's depth limit, across both APIs.
+
+(defun %events (parser)
+  "Drain PARSER with PARSE-NEXT-EVENT; return the event count."
+  (loop for n from 0
+        until (null (serdes-protocol:parse-next-event parser))
+        finally (return n)))
+
+(defun %depth-limit-p (thunk limit)
+  "THUNK signals JSON-PARSE-LIMIT-ERROR for :max-depth LIMIT."
+  (handler-case (progn (funcall thunk) nil)
+    (json-parse-limit-error (e)
+      (and (eq :max-depth (json-limit-error-limit e))
+           (eql limit (json-limit-error-value e))))))
+
+(deftest event-parser-depth-events-only
+  (%ensure-jzon)
+  (ok (= 5 (%events (serdes-protocol:make-event-parser
+                     "[[1]]" :format :json :max-depth 2))))
+  (ok (%depth-limit-p
+       (lambda () (%events (serdes-protocol:make-event-parser
+                            "[[[1]]]" :format :json :max-depth 2)))
+       2))
+  (ok (%depth-limit-p
+       (lambda () (%events (serdes-protocol:make-event-parser
+                            "[{\"a\":{}}]" :format :json :max-depth 2)))
+       2))
+  ;; The special is the default limit, as for DECODE.
+  (ok (%depth-limit-p
+       (lambda () (let ((*json-max-depth* 1))
+                    (%events (serdes-protocol:make-event-parser "[[]]" :format :json))))
+       1)))
+
+(deftest event-parser-depth-across-apis
+  (%ensure-jzon)
+  ;; One level open by events: an element may only nest LIMIT - 1 deeper.
+  (ok (%depth-limit-p
+       (lambda ()
+         (let ((p (serdes-protocol:make-event-parser
+                   "[[[1]]]" :format :json :max-depth 2)))
+           (serdes-protocol:parse-next-event p)
+           (serdes-protocol:parse-next-element p)))
+       2))
+  (let ((p (serdes-protocol:make-event-parser "[[1],[2]]" :format :json :max-depth 2)))
+    (ok (eq :begin-array (serdes-protocol:parse-next-event p)))
+    (ok (equalp #(1) (serdes-protocol:parse-next-element p)))
+    (ok (equalp #(2) (serdes-protocol:parse-next-element p))))
+  ;; At the limit a scalar element is fine, a container is not.
+  (let ((p (serdes-protocol:make-event-parser "[[1]]" :format :json :max-depth 2)))
+    (serdes-protocol:parse-next-event p)
+    (serdes-protocol:parse-next-event p)
+    (ok (eql 1 (serdes-protocol:parse-next-element p))))
+  (ok (%depth-limit-p
+       (lambda ()
+         (let ((p (serdes-protocol:make-event-parser
+                   "[[{}]]" :format :json :max-depth 2)))
+           (serdes-protocol:parse-next-event p)
+           (serdes-protocol:parse-next-event p)
+           (serdes-protocol:parse-next-element p)))
+       2))
+  ;; An element read that ends the open array closes one level.
+  (let ((p (serdes-protocol:make-event-parser
+            "[[[1]],[[2]]]" :format :json :max-depth 3)))
+    (serdes-protocol:parse-next-event p)
+    (serdes-protocol:parse-next-event p)
+    (ok (equalp #(1) (serdes-protocol:parse-next-element p)))
+    (ok (eq :eof (serdes-protocol:parse-next-element p)))
+    (ok (equalp #(#(2)) (serdes-protocol:parse-next-element p))))
+  ;; Elements, then events, inside one container.
+  (ok (%depth-limit-p
+       (lambda ()
+         (let ((p (serdes-protocol:make-event-parser
+                   "[[1],[[2]]]" :format :json :max-depth 2)))
+           (serdes-protocol:parse-next-event p)
+           (serdes-protocol:parse-next-element p)
+           (%events p)))
+       2)))
+
+;;; serdes-protocol#17: the parser closes the file it opened.
+
+(defun %jzon-closed-p (parser)
+  (null (slot-value (json-backend-jzon::%jzon-parser parser)
+                    'com.inuoe.jzon::%close-action)))
+
+(defmacro with-json-file ((path content) &body body)
+  `(uiop:with-temporary-file (:pathname ,path :type "json"
+                              :stream out :direction :output)
+     (write-string ,content out)
+     :close-stream
+     ,@body))
+
+(deftest event-parser-closes-owned-file
+  (%ensure-jzon)
+  (with-json-file (path "[1,2]")
+    (let ((seen nil))
+      (serdes-protocol:with-event-parser (p path :format :json)
+        (setf seen p)
+        (ok (eq :begin-array (serdes-protocol:parse-next-event p))))
+      (ok (%jzon-closed-p seen)))
+    (let ((p (serdes-protocol:make-event-parser path :format :json)))
+      (ok (= 4 (%events p)))
+      (serdes-protocol:close-event-parser p)
+      (ok (%jzon-closed-p p))
+      (ok (null (serdes-protocol:close-event-parser p))))))
+
+(deftest map-events-json-caller-stream-stays-open
+  (%ensure-jzon)
+  (with-input-from-string (in "[1,2]")
+    (serdes-protocol:map-events (lambda (e v) (declare (ignore e v))) in :format :json)
+    (ok (open-stream-p in)))
+  (with-input-from-string (in "[1,2]")
+    (block early
+      (serdes-protocol:map-events (lambda (e v) (declare (ignore e v)) (return-from early))
+                                  in :format :json))
+    (ok (open-stream-p in))))

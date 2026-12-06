@@ -13,10 +13,10 @@
 (deftest backends-pin-minimum-dependencies
   ;; check-decode-limits, *json-max-depth*: json-protocol 0.2.3.
   ;; encoding-protocol:encode/decode default to UTF-8 since 0.2.0.
-  ;; serdes event-parser GFs (jzon events.lisp): serdes-protocol 0.2.0.
+  ;; serdes close-event-parser (jzon events.lisp): serdes-protocol 0.4.0.
   (dolist (case '(("json-backend-jzon" "json-protocol" "0.2.3")
                   ("json-backend-jzon" "encoding-protocol" "0.2.0")
-                  ("json-backend-jzon" "serdes-protocol" "0.2.0")
+                  ("json-backend-jzon" "serdes-protocol" "0.4.0")
                   ("json-backend-yason" "json-protocol" "0.2.3")
                   ("json-backend-yason" "encoding-protocol" "0.2.0")
                   ("json-protocol" "encoding-protocol" "0.2.0")))
