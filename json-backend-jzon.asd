@@ -1,7 +1,7 @@
 (defsystem "json-backend-jzon"
   :version "0.3.1"
   :description "json-protocol backend — com.inuoe.jzon (stack default); JSONL + event pull"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "json-protocol" "0.2.3")
                (:version "encoding-protocol" "0.2.0")
