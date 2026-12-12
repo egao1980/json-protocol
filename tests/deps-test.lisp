@@ -14,9 +14,11 @@
   ;; check-decode-limits, *json-max-depth*: json-protocol 0.2.3.
   ;; encoding-protocol:encode/decode default to UTF-8 since 0.2.0.
   ;; serdes close-event-parser (jzon events.lisp): serdes-protocol 0.4.0.
+  ;; Surrogate pairs past plane 1 (#37): com.inuoe.jzon 1.1.4.1 (egao1980/jzon).
   (dolist (case '(("json-backend-jzon" "json-protocol" "0.2.3")
                   ("json-backend-jzon" "encoding-protocol" "0.2.0")
                   ("json-backend-jzon" "serdes-protocol" "0.4.0")
+                  ("json-backend-jzon" "com.inuoe.jzon" "1.1.4.1")
                   ("json-backend-yason" "json-protocol" "0.2.3")
                   ("json-backend-yason" "encoding-protocol" "0.2.0")
                   ("json-protocol" "encoding-protocol" "0.2.0")))

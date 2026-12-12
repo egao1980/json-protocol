@@ -49,6 +49,8 @@ Value mapping: objects → string-key hash-tables; arrays → vectors; `null` �
 
 **Python `json.dumps` output (`:style :python`):** byte for byte what `json.dumps` writes, the same on every backend (one writer in the protocol, `write-python-json`). Options take `json.dumps` defaults, and any of them selects the Python style: `:indent` (NIL, an integer or a string), `:item-separator` / `:key-separator` (`", "` and `": "`; `","` with `:indent`), `:ensure-ascii` (T; `\uXXXX`, surrogate pairs above the BMP), `:sort-keys` (code point order), `:allow-nan` (T: `NaN`, `Infinity`). Floats print as Python's `repr` (`1.0`, `1e-05`, `1e+16`, `-0.0`). `encode-to-octets` takes the same options. Tests compare against frozen `json.dumps` output (`tools/gen-python-dumps.py`).
 
+**Surrogates (`\uXXXX` escapes):** a high + low surrogate pair decodes to its code point in planes 1–16, on every backend (jzon needs `com.inuoe.jzon` 1.1.4.1, the egao1980/jzon fix; #37). A high surrogate not followed by a low one signals `json-parse-error`; a lone low surrogate decodes to that code point. Python's `json.loads` accepts both lone forms. Tests compare every high surrogate against frozen `json.loads` output (`tools/gen-python-surrogates.py`).
+
 ```lisp
 ;; transformers' tojson: json.dumps(x, ensure_ascii=False, indent=2)
 (json-protocol:encode '(("role" . "user") ("content" . "héllo")) :style :python :ensure-ascii nil :indent 2)
