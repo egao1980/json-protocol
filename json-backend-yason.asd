@@ -1,11 +1,11 @@
 (defsystem "json-backend-yason"
-  :version "0.3.3"
+  :version "0.3.4"
   :description "json-protocol backend — yason (alternate / migration)"
   :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ((:version "json-protocol" "0.2.3")
                (:version "encoding-protocol" "0.2.0")
-               (:version "yason" "0.8.3.1"))
+               (:version "yason" "0.8.3.2"))
   ;; Own package and version: publish never mounts it onto its siblings.
   :properties (:cl-repo (:provides ("json-backend-yason")))
   :serial t

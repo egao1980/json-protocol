@@ -1,9 +1,9 @@
 (defsystem "json-protocol"
-  :version "0.3.0"
+  :version "0.3.1"
   :description "CLOS JSON encode/decode protocol for cl-stack (RFC 8259); implements serdes-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "encoding-protocol" "0.2.0") "serdes-protocol")
+  :depends-on ((:version "encoding-protocol" "0.12.0") "serdes-protocol")
   ;; :provides: the backends in this checkout are their own packages.
   :properties (:cl-repo (:provides ("json-protocol")
                          :ci (:with ("json-backend-jzon" "json-backend-yason"))))
