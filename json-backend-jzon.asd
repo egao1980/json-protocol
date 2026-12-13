@@ -6,7 +6,7 @@
   :depends-on ((:version "json-protocol" "0.2.3")
                (:version "encoding-protocol" "0.2.0")
                (:version "serdes-protocol" "0.4.0")
-               (:version "com.inuoe.jzon" "1.1.4.2"))
+               (:version "com.inuoe.jzon" "1.1.4.3"))
   ;; Own package and version: publish never mounts it onto its siblings.
   :properties (:cl-repo (:provides ("json-backend-jzon")))
   :serial t

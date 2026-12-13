@@ -18,8 +18,8 @@
   "sha256:fc3ba31cf31e7453c89c0d435696f3095faf9682db517a733c6bc2365d8612b1"
   :registry "https://ghcr.io" :source-digest
   "sha256:4fbfc98edacdd6a8e9d46a0a7ce722ead5045a0f3623876d83432f589c39a261")
- (:system "com.inuoe.jzon" :version "1.1.4.2" :index-digest
-  "sha256:ad52816403ea928c93655691ade5b3f5df7eb25c144412cb3af9286600f8a7fd"
+ (:system "com.inuoe.jzon" :version "1.1.4.3" :index-digest
+  "sha256:f2c2be6879126b3fe28bc27493bf8dae89ef1d94fa23849396fc7e17b99a2fe5"
   :registry "https://ghcr.io")
  (:system "dissect" :version "1.0.0" :index-digest
   "sha256:ad260c48c9d7e7551f83c25d859ac1ad1c708e24c11ef727ddc675658f1b1d2c"
@@ -71,9 +71,9 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("json-backend-jzon.asd"
-   "sha256:a8aa77d0732d765a805b7aaeb4c16782a7377badb9d161e943c720b16dc72ce7")
+   "sha256:7ceb7c254665c78258853836d7c9ccd887341b8e64255c0e27d660c23f1a3de9")
   ("json-backend-yason.asd"
-   "sha256:22074e621b143572e849c5fad2b2a05798f3f20241306d58a35a411a9a2afc62")
+   "sha256:1781af66ab3e89509c2cc0698328032749436af577e3ac1d2a302370d99d395e")
   ("json-protocol.asd"
    "sha256:a0997b8d7df2aa0c763a35fa5191b7a364e4c73be1c0401583e95dce5c21324e")
   ("qlfile"
