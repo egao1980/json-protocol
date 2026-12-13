@@ -18,8 +18,8 @@
   "sha256:fc3ba31cf31e7453c89c0d435696f3095faf9682db517a733c6bc2365d8612b1"
   :registry "https://ghcr.io" :source-digest
   "sha256:4fbfc98edacdd6a8e9d46a0a7ce722ead5045a0f3623876d83432f589c39a261")
- (:system "com.inuoe.jzon" :version "1.1.4.1" :index-digest
-  "sha256:efadfce5a205ccc86f9dac5145208c9e289b28dba0ff79846ae94d03c8117897"
+ (:system "com.inuoe.jzon" :version "1.1.4.3" :index-digest
+  "sha256:f2c2be6879126b3fe28bc27493bf8dae89ef1d94fa23849396fc7e17b99a2fe5"
   :registry "https://ghcr.io")
  (:system "dissect" :version "1.0.0" :index-digest
   "sha256:ad260c48c9d7e7551f83c25d859ac1ad1c708e24c11ef727ddc675658f1b1d2c"
@@ -40,17 +40,22 @@
   "sha256:dbf59939d4b1fae0e29c88674aa00ab45e21236e4e9c1cd97ad37ab3b29c202f"
   :registry "https://ghcr.io" :source-digest
   "sha256:13a7f9d544e0f111204e794a2d189c1f2b6ba9fd7407a4f0fefe414111438b0d")
+ (:system "global-vars" :version "1.0.0" :index-digest
+  "sha256:8a8a49b0b8954e1437b08436aba27900a737661eff0016af923c3dd439756cc4"
+  :registry "https://ghcr.io")
  (:system "rove" :version "0.12.1" :index-digest
   "sha256:f7d536c18f0f80353ab8aa555fd58a2069c8386fc97c3b771ce7b6711a67786b"
   :registry "https://ghcr.io")
  (:system "serdes-protocol" :version "0.4.0" :index-digest
-  "sha256:46238158d11fedc13cd6956047eb6fa205ebbba86653d815aaba3ffec493a427"
-  :registry "https://ghcr.io" :source-digest
-  "sha256:0f7c6542e8b5210d3dbb19a70fc3a78b0da457e81f0947aa454263c90a44e0e1")
+  "sha256:dbb809b3c9e7d4dfe2dce2102612a86e405bef85bc28470dd3120921c47baf20"
+  :registry "https://ghcr.io")
  (:system "trivial-features" :version "1.0" :index-digest
   "sha256:065c5a762d8346b68c55d522577d611f5e084f8d0638e3217be822951a18009b"
   :registry "https://ghcr.io" :source-digest
   "sha256:e3fb1b4d2f565f653429068c3c09daead9897183cb7aef0128da82de83afb21f")
+ (:system "trivial-garbage" :version "0.21.1" :index-digest
+  "sha256:510d36d24ca21900e28326fb2d049e8d4efb298b9a3aa6f5d10b21ffd41ebcdc"
+  :registry "https://ghcr.io")
  (:system "trivial-gray-streams" :version "2.1" :index-digest
   "sha256:3e24b9712a66f2325b95c553d2da0e975a3646751bb061076e1b3248e22a3534"
   :registry "https://ghcr.io" :source-digest
@@ -66,10 +71,10 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("json-backend-jzon.asd"
-   "sha256:0ebc4d189b21d29c2b33f1b3e33e58f2d06a34f7731954c973915f731dbda844")
+   "sha256:7ceb7c254665c78258853836d7c9ccd887341b8e64255c0e27d660c23f1a3de9")
   ("json-backend-yason.asd"
-   "sha256:22074e621b143572e849c5fad2b2a05798f3f20241306d58a35a411a9a2afc62")
+   "sha256:1781af66ab3e89509c2cc0698328032749436af577e3ac1d2a302370d99d395e")
   ("json-protocol.asd"
-   "sha256:f59d92fb8b6c58375a4477c3a583f3e546cb6eb60cdd4bebfda0d2167821bdd4")
+   "sha256:a0997b8d7df2aa0c763a35fa5191b7a364e4c73be1c0401583e95dce5c21324e")
   ("qlfile"
    "sha256:f05f4fc4600f7fe917243856c4fbe5d5225c40afa2a224bc4dc5b22959e2d109")))
