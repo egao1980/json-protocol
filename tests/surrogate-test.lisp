@@ -78,15 +78,16 @@
                             (mapcar (lambda (code) (char-code (or (code-char code) (code-char #xFFFD))))
                                     (second form)))))))
 
-(deftest jzon-lone-surrogates-match-python
-  (with-backend (:jzon)
+(deftest-parametrize lone-surrogates-match-python
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  (with-backend (backend)
     (let ((cases (%lone-surrogate-cases)))
       (ok (= 24 (length cases)) "fixture: 12 lone + 12 mixed")
       (flet ((check (what decoder)
                (let ((bad (%disagreeing cases decoder)))
                  (ok (null bad)
-                     (format nil "~A: ~D of ~D agree with json.loads~@[, first ~S~]"
-                             what (- (length cases) (length bad)) (length cases)
+                     (format nil "~A ~A: ~D of ~D agree with json.loads~@[, first ~S~]"
+                             backend what (- (length cases) (length bad)) (length cases)
                              (first bad))))))
         (check "decode" #'decode)
         (check "decode-octets"
@@ -95,24 +96,27 @@
                (lambda (json)
                  (let ((table (decode (format nil "{~A:1}" json))))
                    (loop for key being the hash-keys of table return key))))
-        (check "event parser"
-               (lambda (json)
-                 (let ((parser (serdes-protocol:make-event-parser
-                                (format nil "[~A]" json) :format :json)))
-                   (serdes-protocol:parse-next-event parser)
-                   (nth-value 1 (serdes-protocol:parse-next-event parser)))))))))
+        (when (eq backend :jzon)
+          (check "event parser"
+                 (lambda (json)
+                   (let ((parser (serdes-protocol:make-event-parser
+                                  (format nil "[~A]" json) :format :json)))
+                     (serdes-protocol:parse-next-event parser)
+                     (nth-value 1 (serdes-protocol:parse-next-event parser))))))))))
 
-(deftest jzon-lone-surrogate-browser-reply
-  ;; Chrome's CDP reply for 'abc' + String.fromCharCode(0xD83D) (#29).
-  (with-backend (:jzon)
+(deftest-parametrize lone-surrogate-browser-reply
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  ;; Chrome's CDP reply for 'abc' + String.fromCharCode(0xD83D) (#29, #39).
+  (with-backend (backend)
     (let ((reply (decode "{\"id\":5,\"result\":{\"result\":{\"type\":\"string\",\"value\":\"abc\\ud83d\"}}}")))
       (ok (equal (list 97 98 99 (char-code (or (code-char #xD83D) (code-char #xFFFD))))
                  (%codes (gethash "value" (gethash "result" (gethash "result" reply)))))))))
 
-(deftest jzon-lone-surrogate-encodes-as-escape
+(deftest-parametrize lone-surrogate-encodes-as-escape
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
   ;; Out as \uXXXX, as JSON.stringify does: the octets stay valid UTF-8.
   ;; Only where the Lisp has surrogate characters.
-  (with-backend (:jzon)
+  (with-backend (backend)
     (when (code-char #xD800)
       (let ((text (map 'string #'code-char '(#x61 #xD83D #x2E #xDC00))))
         (ok (string-equal "\"a\\ud83d.\\udc00\"" (encode text)))
@@ -122,9 +126,8 @@
             "no CESU-8 surrogate bytes")
         (ok (string= "\"a\\ud83d.\\udc00\"" (encode text :style :python)) "ensure_ascii")))))
 
-(deftest yason-lone-surrogates
-  ;; yason 0.8.3 still signals on a lone high surrogate (#39); low decodes.
-  (with-backend (:yason)
-    (ok (equal '(#xDC00) (%codes (decode "\"\\udc00\""))))
-    (ok (equal '(#xDFFF #x41) (%codes (decode "\"\\udfff\\u0041\""))))
-    (ok (signals (decode "\"\\ud800\"") 'json-parse-error) "#39")))
+(deftest-parametrize lone-surrogate-object-keys-stay-distinct
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  ;; "a" and "a\ud800" are two members, as in json.loads.
+  (with-backend (backend)
+    (ok (= 2 (hash-table-count (decode "{\"a\":1,\"a\\ud800\":2}"))))))

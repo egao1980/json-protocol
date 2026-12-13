@@ -16,12 +16,14 @@
   ;; serdes close-event-parser (jzon events.lisp): serdes-protocol 0.4.0.
   ;; Surrogate pairs past plane 1 (#37), lone surrogates (#29):
   ;; com.inuoe.jzon 1.1.4.3 (egao1980/jzon).
+  ;; Lone surrogates on yason (#39): yason 0.8.3.1 (egao1980/yason).
   (dolist (case '(("json-backend-jzon" "json-protocol" "0.2.3")
                   ("json-backend-jzon" "encoding-protocol" "0.2.0")
                   ("json-backend-jzon" "serdes-protocol" "0.4.0")
                   ("json-backend-jzon" "com.inuoe.jzon" "1.1.4.3")
                   ("json-backend-yason" "json-protocol" "0.2.3")
                   ("json-backend-yason" "encoding-protocol" "0.2.0")
+                  ("json-backend-yason" "yason" "0.8.3.1")
                   ("json-protocol" "encoding-protocol" "0.2.0")))
     (destructuring-bind (system dependency needed) case
       (let ((declared (declared-minimum system dependency)))
