@@ -22,7 +22,7 @@
   (cond ((vectorp spec)
          (if (stringp spec) spec (map 'vector #'%py-build spec)))
         ((atom spec) spec)
-        ((eq (car spec) :codes) (map 'string #'code-char (cdr spec)))
+        ((eq (car spec) :codes) (apply #'%text (cdr spec)))
         ((eq (car spec) :float) (%py-special-float (second spec)))
         ((eq (car spec) :hash)
          (let ((table (make-hash-table :test #'equal)))
@@ -33,15 +33,7 @@
                    spec))))
 
 (defun %py-cases ()
-  (with-open-file (in (asdf:system-relative-pathname
-                       "json-protocol" "tests/python-dumps.sexp")
-                      :external-format :utf-8)
-    (with-standard-io-syntax
-      (let ((*read-default-float-format* 'double-float)
-            (*package* (find-package '#:json-protocol/tests)))
-        (loop for form = (read in nil in)
-              until (eq form in)
-              collect form)))))
+  (%fixture-forms "python-dumps.sexp"))
 
 (deftest-parametrize python-dumps-table
     ((backend) :ids ("jzon" "yason") (:jzon) (:yason))

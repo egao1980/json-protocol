@@ -30,15 +30,29 @@ the same test the backends use to tell an object from an array."
                 (and (consp c) (or (stringp (car c)) (symbolp (car c)))))
               value)))
 
+(defun %code-point< (a b)
+  "STRING< by code point, as Python sorts str. Where strings are UTF-16 (ABCL)
+a surrogate pair counts as its code point, so it sorts after U+E000-U+FFFF."
+  (if (> char-code-limit #x10000)
+      (and (string< a b) t)
+      (let ((x (encoding-protocol:string-code-points a))
+            (y (encoding-protocol:string-code-points b)))
+        (loop
+          (cond ((null x) (return (not (null y))))
+                ((null y) (return nil))
+                ((/= (car x) (car y)) (return (< (car x) (car y)))))
+          (pop x)
+          (pop y)))))
+
 (defun %py-members (value sort-keys)
   "Members of object VALUE as (key-string . value): an alist in order with
-the first occurrence of a key kept, a hash-table in STRING< key order
+the first occurrence of a key kept, a hash-table in code point key order
 (colliding keys signal JSON-ENCODE-ERROR). SORT-KEYS sorts by code point."
   (let ((members '()))
     (if (hash-table-p value)
         (progn
           (maphash (lambda (k v) (push (cons (%py-key k) v) members)) value)
-          (setf members (sort members #'string< :key #'car))
+          (setf members (sort members #'%code-point< :key #'car))
           (loop for (a b) on members
                 when (and b (string= (car a) (car b)))
                   do (error 'json-encode-error
@@ -52,7 +66,7 @@ the first occurrence of a key kept, a hash-table in STRING< key order
                      (push (cons key v) members))
           (setf members (nreverse members))
           (when sort-keys
-            (setf members (stable-sort members #'string< :key #'car)))))
+            (setf members (stable-sort members #'%code-point< :key #'car)))))
     members))
 
 (defun %py-float-special (x)
