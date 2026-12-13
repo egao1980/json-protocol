@@ -61,19 +61,70 @@
       (ok (eq :value event))
       (ok (equal '(#x20000) (%codes value))))))
 
-;;; Lone surrogates (README "Surrogates"): a high surrogate must start a
-;;; pair, else JSON-PARSE-ERROR; a lone low surrogate decodes to its code
-;;; point. json.loads accepts both.
+;;; Lone surrogates (README "Surrogates", #29): a \u surrogate escape that is
+;;; not half of a high + low pair decodes to its own code point, as json.loads
+;;; and JSON.parse do (U+FFFD on a Lisp without surrogate characters).
+;;; Cases frozen by tools/gen-python-surrogates.py --lone.
 
-(deftest-parametrize lone-high-surrogate-signals
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
-  (with-backend (backend)
-    (dolist (json '("\"\\ud800\"" "\"\\udbff\"" "\"\\ud800x\""
-                    "\"\\ud800\\u0041\"" "\"\\ud800\\ud800\""))
-      (ok (signals (decode json) 'json-parse-error) json))))
+(defun %lone-surrogate-cases ()
+  "(JSON CODES) forms from tests/python-lone-surrogates.sexp."
+  (with-open-file (in (asdf:system-relative-pathname
+                       "json-protocol" "tests/python-lone-surrogates.sexp")
+                      :external-format :utf-8)
+    (with-standard-io-syntax
+        (loop for form = (read in nil in)
+              until (eq form in)
+              collect (list (first form)
+                            (mapcar (lambda (code) (char-code (or (code-char code) (code-char #xFFFD))))
+                                    (second form)))))))
 
-(deftest-parametrize lone-low-surrogate-decodes
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
-  (with-backend (backend)
+(deftest jzon-lone-surrogates-match-python
+  (with-backend (:jzon)
+    (let ((cases (%lone-surrogate-cases)))
+      (ok (= 24 (length cases)) "fixture: 12 lone + 12 mixed")
+      (flet ((check (what decoder)
+               (let ((bad (%disagreeing cases decoder)))
+                 (ok (null bad)
+                     (format nil "~A: ~D of ~D agree with json.loads~@[, first ~S~]"
+                             what (- (length cases) (length bad)) (length cases)
+                             (first bad))))))
+        (check "decode" #'decode)
+        (check "decode-octets"
+               (lambda (json) (decode-octets (encoding-protocol:encode json))))
+        (check "object key"
+               (lambda (json)
+                 (let ((table (decode (format nil "{~A:1}" json))))
+                   (loop for key being the hash-keys of table return key))))
+        (check "event parser"
+               (lambda (json)
+                 (let ((parser (serdes-protocol:make-event-parser
+                                (format nil "[~A]" json) :format :json)))
+                   (serdes-protocol:parse-next-event parser)
+                   (nth-value 1 (serdes-protocol:parse-next-event parser)))))))))
+
+(deftest jzon-lone-surrogate-browser-reply
+  ;; Chrome's CDP reply for 'abc' + String.fromCharCode(0xD83D) (#29).
+  (with-backend (:jzon)
+    (let ((reply (decode "{\"id\":5,\"result\":{\"result\":{\"type\":\"string\",\"value\":\"abc\\ud83d\"}}}")))
+      (ok (equal (list 97 98 99 (char-code (or (code-char #xD83D) (code-char #xFFFD))))
+                 (%codes (gethash "value" (gethash "result" (gethash "result" reply)))))))))
+
+(deftest jzon-lone-surrogate-encodes-as-escape
+  ;; Out as \uXXXX, as JSON.stringify does: the octets stay valid UTF-8.
+  ;; Only where the Lisp has surrogate characters.
+  (with-backend (:jzon)
+    (when (code-char #xD800)
+      (let ((text (map 'string #'code-char '(#x61 #xD83D #x2E #xDC00))))
+        (ok (string-equal "\"a\\ud83d.\\udc00\"" (encode text)))
+        (ok (string= text (decode (encode text))) "round trip")
+        (ok (string= text (decode-octets (encode-to-octets text))) "octets round trip")
+        (ok (every (lambda (octet) (< octet #x80)) (encode-to-octets text))
+            "no CESU-8 surrogate bytes")
+        (ok (string= "\"a\\ud83d.\\udc00\"" (encode text :style :python)) "ensure_ascii")))))
+
+(deftest yason-lone-surrogates
+  ;; yason 0.8.3 still signals on a lone high surrogate (#39); low decodes.
+  (with-backend (:yason)
     (ok (equal '(#xDC00) (%codes (decode "\"\\udc00\""))))
-    (ok (equal '(#xDFFF #x41) (%codes (decode "\"\\udfff\\u0041\""))))))
+    (ok (equal '(#xDFFF #x41) (%codes (decode "\"\\udfff\\u0041\""))))
+    (ok (signals (decode "\"\\ud800\"") 'json-parse-error) "#39")))

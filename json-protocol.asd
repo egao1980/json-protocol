@@ -27,6 +27,7 @@
                (:file "yason-test")
                (:file "conformance-test")
                (:static-file "python-surrogates.sexp")
+               (:static-file "python-lone-surrogates.sexp")
                (:file "surrogate-test")
                (:file "serdes-test")
                (:static-file "python-dumps.sexp")
