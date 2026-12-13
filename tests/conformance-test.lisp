@@ -110,12 +110,16 @@ implementation decides iteration order."
      (:jzon 3) (:yason 3) (:jzon 60) (:yason 60) (:jzon 500) (:yason 500))
   (with-backend (backend)
     (let* ((table (%unsorted-table n))
-           (sorted (sort (copy-list (%maphash-keys table)) #'string<)))
-      ;; Precondition: iteration order is not already sorted, else the test
-      ;; would prove nothing on this implementation.
-      (ok (not (equal sorted (%maphash-keys table))))
+           ;; Expected order comes from the key names, never from MAPHASH.
+           (sorted (sort (loop for i below n collect (format nil "k~D" i))
+                         #'string<)))
+      ;; Precondition, large tables only: iteration is not already sorted.
+      ;; Small tables can iterate sorted for every insertion order (ABCL
+      ;; seeds string hashes per process), so n=3 checks the output alone.
+      (when (>= n 60)
+        (ok (not (equal sorted (%maphash-keys table)))))
       (ok (string= (%expected-object
-                    (mapcar (lambda (k) (cons k (gethash k table))) sorted))
+                    (mapcar (lambda (k) (cons k (parse-integer k :start 1))) sorted))
                    (encode table))))))
 
 (deftest-parametrize hash-table-sorted-mixed
