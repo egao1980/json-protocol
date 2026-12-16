@@ -134,7 +134,7 @@ JSON whitespace may follow it (#35)."
         (text (etypecase source
                 (string source)
                 ((vector (unsigned-byte 8))
-                 (encoding-protocol:decode source))
+                 (encoding-protocol:decode source :encoding :utf-8))
                 (stream
                  (with-output-to-string (o)
                    (loop for c = (read-char source nil nil)

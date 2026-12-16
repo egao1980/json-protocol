@@ -22,7 +22,7 @@
     (pathname source)
     (string source)
     ((vector (unsigned-byte 8))
-     (encoding-protocol:decode source))))
+     (encoding-protocol:decode source :encoding :utf-8))))
 
 (defmethod serdes-protocol:backend-make-event-parser
     ((backend json-serdes-backend) source

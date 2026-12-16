@@ -46,6 +46,16 @@
     (ok (eq :null (second (third events))))
     (ok (eq :end-array (first (car (last events)))))))
 
+(deftest event-parser-octets-always-utf-8
+  (%ensure-jzon)
+  (let ((wire (make-array 4 :element-type '(unsigned-byte 8)
+                            :initial-contents '(34 195 169 34)))
+        (encoding-protocol:*encoding* :latin-1))
+    (serdes-protocol:with-event-parser (parser wire :format :json)
+      (multiple-value-bind (event value) (serdes-protocol:parse-next-event parser)
+        (ok (eq :value event))
+        (ok (string= "é" value))))))
+
 (deftest event-parser-big-string
   ;; jzon's make-parser default caps strings at 1 MiB (#25).
   (%ensure-jzon)

@@ -84,7 +84,7 @@ hash-table in sorted key order (STRING<). Nothing goes through an intermediate h
   (etypecase source
     (string source)
     ((vector (unsigned-byte 8))
-     (encoding-protocol:decode source))
+     (encoding-protocol:decode source :encoding :utf-8))
     (stream
      (with-output-to-string (o)
        (loop for c = (read-char source nil nil)
