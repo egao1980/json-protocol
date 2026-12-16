@@ -14,6 +14,8 @@ OCI **0.3.0** (all three systems; `:style :python` json.dumps output; alist key 
 Backends **0.3.1**: jzon event reads keep the depth limit across `parse-next-event` and `parse-next-element`; `close-event-parser` closes a pathname source (serdes-protocol 0.4.0). yason `decode` rejects content after the value.  
 **Cookbook:** [json.md](https://github.com/egao1980/cl-stack/blob/main/docs/cookbooks/json.md) · [serdes.md](https://github.com/egao1980/cl-stack/blob/main/docs/cookbooks/serdes.md) · Brief: [json-protocol.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/json-protocol.md).
 
+**JSON octets** (`json-protocol` 0.3.2, Jzon and Yason backends 0.3.5) always use UTF-8, even when the caller binds `encoding-protocol:*encoding*` to another codec. This applies to `encode-to-octets`, `decode-octets`, octet input to `decode`, and the Jzon event parser.
+
 ## Publish
 
 `publish-checkout.yml` publishes each system as its own package, tagged with its own `.asd` `:version`. Bump the `.asd` to release; there is no tag override.

@@ -145,12 +145,12 @@ either signals JSON-PARSE-LIMIT-ERROR."
   "UTF-8 octets of (ENCODE VALUE ...), taking ENCODE's options but STREAM."
   (declare (ignore false-nil style indent item-separator key-separator
                    ensure-ascii sort-keys allow-nan))
-  (encoding-protocol:encode (apply #'encode value options)))
+  (encoding-protocol:encode (apply #'encode value options) :encoding :utf-8))
 
 (defun decode-octets (octets &key (max-string-length *json-max-string-length*)
                                   (max-depth *json-max-depth*))
   "DECODE UTF-8 OCTETS."
-  (decode (encoding-protocol:decode octets)
+  (decode (encoding-protocol:decode octets :encoding :utf-8)
           :max-string-length max-string-length :max-depth max-depth))
 
 (defun install-http-json-hooks ()
