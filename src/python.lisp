@@ -174,10 +174,11 @@ so the shortest rounding that reads back as X wins."
   "Write STRING as a JSON string the way json.dumps does: escape \", \\, the
 short escapes \\n \\r \\t \\b \\f and other control characters as \\u00XX;
 with ENSURE-ASCII also everything past ~ (DEL included), as \\uXXXX or a
-surrogate pair. / is not escaped."
+surrogate pair. Always escape lone surrogates. / is not escaped."
   (flet ((u (code) (format stream "\\u~(~4,'0x~)" code)))
     (write-char #\" stream)
-    (loop for c across string
+    (loop for i from 0 below (length string)
+          for c = (char string i)
           for code = (char-code c)
           do (case code
                (#x22 (write-string "\\\"" stream))
@@ -194,12 +195,21 @@ surrogate pair. / is not escaped."
                                (u (+ #xD800 (ash v -10)))
                                (u (+ #xDC00 (logand v #x3FF))))
                              (u code)))
+                        ;; On a UTF-16 Lisp, keep a valid pair together for UTF-8 output.
+                        ((and (= char-code-limit #x10000)
+                              (<= #xD800 code #xDBFF)
+                              (< (1+ i) (length string))
+                              (<= #xDC00 (char-code (char string (1+ i))) #xDFFF))
+                         (write-string string stream :start i :end (+ i 2))
+                         (incf i))
+                        ((<= #xD800 code #xDFFF) (u code))
                         (t (write-char c stream))))))
     (write-char #\" stream)))
 
 (defun write-python-json (value stream &key indent item-separator (key-separator ": ")
                                          (ensure-ascii t) sort-keys (allow-nan t))
-  "Write VALUE to STREAM as Python's json.dumps(VALUE, ...) would, byte for byte.
+  "Write VALUE to STREAM in Python's json.dumps style.
+Lone surrogates always use \\uXXXX escapes to keep the output valid UTF-8.
 INDENT: NIL for one line, an integer N (N spaces) or a string per level;
 containers then put each item on its own line and empty ones stay [] / {}.
 ITEM-SEPARATOR defaults to \", \" on one line and \",\" with INDENT;

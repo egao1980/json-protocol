@@ -175,6 +175,23 @@ is U+FFFD where the Lisp has no such character."
             "no CESU-8 surrogate bytes")
         (ok (string= "\"a\\ud83d.\\udc00\"" (encode text :style :python)) "ensure_ascii")))))
 
+(deftest-parametrize python-surrogates-without-ascii-escaping
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  (with-backend (backend)
+    ;; An astral character (a pair on ABCL) must still use ordinary UTF-8.
+    (let ((grin (%text #x1F600)))
+      (ok (equalp #(#x22 #xF0 #x9F #x98 #x80 #x22)
+                  (encode-to-octets grin :ensure-ascii nil)))
+      (when (code-char #xD800)
+        (let* ((key (concatenate 'string "é" (string (code-char #xD83D))))
+               (value (concatenate 'string (string (code-char #xDC00)) grin))
+               (object (list (cons key value)))
+               (expected (concatenate 'string "{\"é\\ud83d\": \"\\udc00" grin "\"}"))
+               (bytes (encode-to-octets object :ensure-ascii nil)))
+          (ok (string= expected (encode object :ensure-ascii nil)))
+          (ok (string= expected (encoding-protocol:decode-utf-8-strict bytes)))
+          (ok (equal value (gethash key (decode-octets bytes)))))))))
+
 (deftest-parametrize lone-surrogate-object-keys-stay-distinct
     ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
   ;; "a" and "a\ud800" are two members, as in json.loads.
