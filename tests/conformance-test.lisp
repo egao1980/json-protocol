@@ -15,6 +15,20 @@
   `(unwind-protect (progn (%use-backend ,name) ,@body)
      (json-backend-jzon:use-jzon-backend)))
 
+(deftest-parametrize json-octets-always-utf-8
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  (with-backend (backend)
+    ;; Compare against fixed wire bytes so a matching pair of wrong codecs
+    ;; cannot hide the error in a round trip (#47).
+    (let ((wire (make-array 4 :element-type '(unsigned-byte 8)
+                              :initial-contents '(34 195 169 34)))
+          (encoding-protocol:*encoding* :latin-1))
+      (ok (equalp wire (encode-to-octets "é" :ensure-ascii nil)))
+      (ok (string= "é" (decode-octets wire)))
+      (ok (string= "é" (decode wire))))
+    (let ((encoding-protocol:*encoding* :base64))
+      (ok (equalp #(34 97 98 99 34) (encode-to-octets "abc"))))))
+
 (defun %long-alist (n)
   "N members k<i> in descending order, with K0 first moved to the middle:
 far from any sorted or insertion-hash order."
