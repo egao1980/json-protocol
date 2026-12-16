@@ -101,8 +101,8 @@ wins), nested alists included; a hash-table encodes in sorted key order
 (STRING<), never MAPHASH order.
 
 STYLE :COMPACT (the default) writes compact output via *JSON-BACKEND*.
-STYLE :PYTHON writes exactly what Python's json.dumps writes, through
-WRITE-PYTHON-JSON (the same bytes on every backend). Its options take
+STYLE :PYTHON uses WRITE-PYTHON-JSON on every backend. Lone surrogates
+are escaped even with ENSURE-ASCII NIL. The options take
 json.dumps's defaults and any of them selects :PYTHON: INDENT,
 ITEM-SEPARATOR / KEY-SEPARATOR (\", \" and \": \"; \",\" with INDENT),
 ENSURE-ASCII (T), SORT-KEYS (NIL), ALLOW-NAN (T). transformers' tojson is
