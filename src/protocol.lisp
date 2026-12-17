@@ -166,6 +166,127 @@ left to the parser. Returns TEXT."
        (%scan-source text string max-depth max-number-length))))
   text)
 
+;;; #55: the same checks on a stream, as the parser reads it.
+
+(defstruct (%source-scan (:conc-name %scan-))
+  "State of CHECK-SOURCE-LIMITS over one stream, one character or octet at a
+time. Only ASCII matters: UTF-8 octets of other characters are never ASCII."
+  (max-depth nil :type (or null fixnum))
+  (max-number-length nil :type (or null fixnum))
+  (depth 0 :type fixnum)
+  (in-string nil :type boolean)
+  (escape nil :type boolean)
+  (in-number nil :type boolean)
+  (in-exponent nil :type boolean)
+  (number-length 0 :type fixnum)
+  (exponent 0 :type fixnum))
+
+(defun %scan-code (scan code)
+  "Feed one character code or octet CODE to SCAN; signal as
+CHECK-SOURCE-LIMITS does as soon as a limit is passed."
+  (declare (type %source-scan scan) (type fixnum code))
+  (macrolet ((is (char) `(= code ,(char-code char))))
+    (cond
+      ((%scan-in-string scan)
+       (cond ((%scan-escape scan) (setf (%scan-escape scan) nil))
+             ((is #\\) (setf (%scan-escape scan) t))
+             ((is #\") (setf (%scan-in-string scan) nil)))
+       (return-from %scan-code))
+      ((%scan-in-number scan)
+       (let ((digit (and (<= #.(char-code #\0) code #.(char-code #\9))
+                         (- code #.(char-code #\0)))))
+         (cond ((or digit (is #\e) (is #\E) (is #\+) (is #\-) (is #\.))
+                (let ((limit (%scan-max-number-length scan)))
+                  (when (and limit (> (incf (%scan-number-length scan)) limit))
+                    (%number-limit-error limit)))
+                (cond ((or (is #\e) (is #\E)) (setf (%scan-in-exponent scan) t))
+                      ((and digit (%scan-in-exponent scan))
+                       (when (> (setf (%scan-exponent scan)
+                                      (+ (* 10 (%scan-exponent scan)) digit))
+                                +max-exponent+)
+                         (%exponent-error))))
+                (return-from %scan-code))
+               (t (setf (%scan-in-number scan) nil))))))
+    (cond
+      ((is #\") (setf (%scan-in-string scan) t))
+      ((or (is #\[) (is #\{))
+       (let ((limit (%scan-max-depth scan)))
+         (when (and limit (> (incf (%scan-depth scan)) limit))
+           (%limit-error :max-depth limit))))
+      ((or (is #\]) (is #\}))
+       (when (plusp (%scan-depth scan)) (decf (%scan-depth scan))))
+      ((or (is #\-) (<= #.(char-code #\0) code #.(char-code #\9)))
+       (setf (%scan-in-number scan) t
+             (%scan-in-exponent scan) nil
+             (%scan-number-length scan) 1
+             (%scan-exponent scan) 0)
+       (let ((limit (%scan-max-number-length scan)))
+         (when (and limit (> 1 limit))
+           (%number-limit-error limit)))))))
+
+(defclass %limits-stream ()
+  ((source :initarg :source :reader %limits-source)
+   (scan :initarg :scan :reader %limits-scan)))
+
+(defclass %limits-character-stream
+    (%limits-stream trivial-gray-streams:fundamental-character-input-stream)
+  ((unread :initform nil :accessor %limits-unread
+           :documentation "True after UNREAD-CHAR: the next character was scanned.")))
+
+(defclass %limits-binary-stream
+    (%limits-stream trivial-gray-streams:fundamental-binary-input-stream)
+  ())
+
+(defmethod stream-element-type ((stream %limits-character-stream))
+  'character)
+
+(defmethod stream-element-type ((stream %limits-binary-stream))
+  '(unsigned-byte 8))
+
+(defmethod trivial-gray-streams:stream-read-char ((stream %limits-character-stream))
+  (let ((char (read-char (%limits-source stream) nil :eof)))
+    (cond ((not (characterp char)))
+          ((%limits-unread stream) (setf (%limits-unread stream) nil))
+          (t (%scan-code (%limits-scan stream) (char-code char))))
+    char))
+
+(defmethod trivial-gray-streams:stream-unread-char ((stream %limits-character-stream) char)
+  (setf (%limits-unread stream) t)
+  (unread-char char (%limits-source stream))
+  nil)
+
+(defmethod trivial-gray-streams:stream-peek-char ((stream %limits-character-stream))
+  (peek-char nil (%limits-source stream) nil :eof))
+
+(defmethod trivial-gray-streams:stream-listen ((stream %limits-character-stream))
+  (listen (%limits-source stream)))
+
+(defmethod trivial-gray-streams:stream-read-byte ((stream %limits-binary-stream))
+  (let ((octet (read-byte (%limits-source stream) nil :eof)))
+    (when (integerp octet)
+      (%scan-code (%limits-scan stream) octet))
+    octet))
+
+(defun make-source-limits-stream (stream &key max-depth max-number-length)
+  "An input stream that reads STREAM (characters, or UTF-8 octets) and checks
+what passes as CHECK-SOURCE-LIMITS checks text: JSON-PARSE-LIMIT-ERROR past
+MAX-DEPTH or MAX-NUMBER-LENGTH (NIL: no limit), JSON-PARSE-ERROR for an
+exponent beyond +MAX-EXPONENT+, signalled from the read that passes the
+limit, before a parser sees the rest of the token. Nothing is read ahead or
+kept. For parsers that read a stream incrementally. Closing it leaves STREAM
+open."
+  (check-type stream stream)
+  (check-type max-depth (or null (integer 0)))
+  (check-type max-number-length (or null (integer 0)))
+  (let ((scan (make-%source-scan
+               :max-depth (and max-depth (min max-depth most-positive-fixnum))
+               :max-number-length (and max-number-length
+                                       (min max-number-length most-positive-fixnum)))))
+    (make-instance (if (subtypep (stream-element-type stream) 'character)
+                       '%limits-character-stream
+                       '%limits-binary-stream)
+                   :source stream :scan scan)))
+
 (defun %octets-text (octets)
   "OCTETS as UTF-8 text; invalid UTF-8 signals JSON-PARSE-ERROR."
   (handler-case (encoding-protocol:decode octets :encoding :utf-8)

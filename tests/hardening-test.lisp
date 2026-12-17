@@ -74,7 +74,7 @@
 
 (deftest event-parser-number-limits
   (%ensure-jzon)
-  (dolist (input '("1e1000000000" "1e-1000000000" "[1e1000000000]"))
+  (dolist (input '("1e1000000000" "1e-1000000000" "[1e1000000000]" "[1e400]"))
     (ok (typep (%within-1s (%condition-of (lambda () (%drain-events input))))
                'json-parse-error)
         (format nil "events ~a" input))
@@ -85,6 +85,92 @@
     (ok (eq :max-number-length (%within-1s (%limit-kind-of (lambda () (%drain-events big))))))
     (ok (eq :max-number-length (%within-1s (%limit-kind-of (lambda () (%first-element big)))))))
   (ok (equalp #(1 2.5d0) (%first-element "[1,2.5]"))))
+
+;;; #55: stream and pathname sources of the event parser are checked as jzon
+;;; reads them, without reading the whole source first.
+
+(defun %with-source (kind text function)
+  "Call FUNCTION with TEXT as a source of KIND: :STREAM (characters),
+:OCTET-STREAM or :PATHNAME."
+  (ecase kind
+    (:stream (funcall function (make-string-input-stream text)))
+    ((:octet-stream :pathname)
+     (uiop:with-temporary-file (:pathname path :type "json")
+       (with-open-file (out path :direction :output :if-exists :supersede
+                                 :element-type '(unsigned-byte 8))
+         (write-sequence (encoding-protocol:encode text :encoding :utf-8) out))
+       (if (eq kind :pathname)
+           (funcall function path)
+           (with-open-file (in path :element-type '(unsigned-byte 8))
+             (funcall function in)))))))
+
+(deftest-parametrize event-parser-stream-number-limits
+    ((kind) :ids ("stream" "octet-stream" "pathname")
+     (:stream) (:octet-stream) (:pathname))
+  (%ensure-jzon)
+  (dolist (input '("1e1000000000" "[1e1000000000]" "{\"a\":-2.5E+1000000000}"
+                   "[1,\"x\",1e-1000000000]" "1e100001" "[1e400]"))
+    (ok (typep (%within-1s (%condition-of
+                            (lambda () (%with-source kind input #'%drain-events))))
+               'json-parse-error)
+        (format nil "events ~a" input))
+    (ok (typep (%within-1s (%condition-of
+                            (lambda () (%with-source kind input #'%first-element))))
+               'json-parse-error)
+        (format nil "element ~a" input)))
+  (let ((big (format nil "[~a]" (%digits 5000))))
+    (ok (eq :max-number-length
+            (%within-1s (%limit-kind-of
+                         (lambda () (%with-source kind big #'%drain-events))))))
+    (ok (eq :max-number-length
+            (%within-1s (%limit-kind-of
+                         (lambda () (%with-source kind big #'%first-element)))))))
+  (let ((*json-max-number-length* 3))
+    (ok (eq :max-number-length
+            (%limit-kind-of (lambda () (%with-source kind "[777,7777]" #'%first-element)))))
+    (ok (equalp #(777) (%with-source kind "[777]" #'%first-element))))
+  ;; Ordinary values, and numbers inside strings, are left alone.
+  (ok (equalp #(1 -2.5d0 1.5d300 "1e1000000000" "a\"1e9999999")
+              (%with-source kind "[1,-25e-1,1.5e300,\"1e1000000000\",\"a\\\"1e9999999\"]"
+                            #'%first-element)))
+  (ok (equal '((:begin-array nil) (:value 1) (:value "é") (:end-array nil))
+             (%with-source kind (format nil "[1,~s]" (string (code-char #xE9)))
+                           (lambda (source)
+                             (serdes-protocol:with-event-parser (p source :format :json)
+                               (loop for (event value) = (multiple-value-list
+                                                          (serdes-protocol:parse-next-event p))
+                                     while event
+                                     collect (list event value))))))))
+
+(deftest make-source-limits-stream
+  (flet ((drain (text &rest options)
+           (let ((in (apply #'make-source-limits-stream (make-string-input-stream text)
+                            options)))
+             (with-output-to-string (out)
+               (loop for c = (read-char in nil nil) while c do (write-char c out))))))
+    (ok (string= "[1,{\"a\":2.5e3}]" (drain "[1,{\"a\":2.5e3}]")))
+    (ok (typep (%within-1s (%condition-of (lambda () (drain "[1e1000000000]"))))
+               'json-parse-error))
+    (ok (eq :max-number-length
+            (%limit-kind-of (lambda () (drain "[12345]" :max-number-length 4)))))
+    (ok (string= "[1234]" (drain "[1234]" :max-number-length 4)))
+    (ok (eq :max-depth (%limit-kind-of (lambda () (drain "[[[1]]]" :max-depth 2)))))
+    (ok (string= "[[1]]" (drain "[[1]]" :max-depth 2)))
+    (ok (string= "\"[[[1e1000000000\"" (drain "\"[[[1e1000000000\"" :max-depth 1))))
+  ;; Octets in, octets out; peek and unread on a character stream.
+  (%with-source :octet-stream "[1e1000000000]"
+                (lambda (octets)
+                  (let ((in (make-source-limits-stream octets)))
+                    (ok (equal '(unsigned-byte 8) (stream-element-type in)))
+                    (ok (typep (%condition-of (lambda () (loop while (read-byte in nil nil))))
+                               'json-parse-error)))))
+  (let ((in (make-source-limits-stream (make-string-input-stream "12") :max-number-length 2)))
+    (ok (eql #\1 (peek-char nil in)))
+    (ok (eql #\1 (read-char in)))
+    (unread-char #\1 in)
+    (ok (eql #\1 (read-char in)))
+    (ok (eql #\2 (read-char in)))
+    (ok (null (read-char in nil nil)))))
 
 ;;; #52: deep input stops at the depth limit, by default too, without
 ;;; exhausting the stack.
