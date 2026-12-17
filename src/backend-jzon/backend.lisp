@@ -68,17 +68,33 @@ hash-table in sorted key order (STRING<). Nothing goes through an intermediate h
     (%write writer value)))
 
 (defun %from-jzon (value)
-  "Map jzon CL:NULL → :null."
-  (cond
-    ((eq value 'null) :null)
-    ((stringp value) value)
-    ((hash-table-p value)
-     (let ((out (make-hash-table :test #'equal)))
-       (maphash (lambda (k v) (setf (gethash k out) (%from-jzon v))) value)
-       out))
-    ((vectorp value)
-     (map 'vector #'%from-jzon value))
-    (t value)))
+  "Copy jzon's VALUE with CL:NULL mapped to :null. Iterative: depth costs no
+stack, so jzon's own cap (65535) is safe here (#52)."
+  (flet ((scalar (v) (if (eq v 'null) :null v))
+         (container-p (v)
+           (or (hash-table-p v) (and (vectorp v) (not (stringp v)))))
+         (shell (v)
+           (if (hash-table-p v)
+               (make-hash-table :test #'equal :size (hash-table-count v))
+               (make-array (length v)))))
+    (if (not (container-p value))
+        (scalar value)
+        (let* ((root (shell value))
+               (work (list (cons value root))))
+          (loop while work do
+            (destructuring-bind (from . to) (pop work)
+              (flet ((convert (v)
+                       (if (container-p v)
+                           (let ((copy (shell v)))
+                             (push (cons v copy) work)
+                             copy)
+                           (scalar v))))
+                (if (hash-table-p from)
+                    (maphash (lambda (k v) (setf (gethash k to) (convert v))) from)
+                    (loop for v across from
+                          for i from 0
+                          do (setf (svref to i) (convert v)))))))
+          root))))
 
 (defun %source-string (source)
   (etypecase source
@@ -121,14 +137,27 @@ cap, 65535."
       :max-depth
       :max-string-length))
 
+(defun %protocol-error (e &key max-string-length max-depth)
+  "Signal the json-protocol condition for jzon condition E, keeping E as the
+cause: a limit error for jzon's limit errors, else a JSON-PARSE-ERROR."
+  (if (typep e 'com.inuoe.jzon:json-parse-limit-error)
+      (let ((kind (%limit-kind e)))
+        (error 'json-parse-limit-error
+               :limit kind
+               :value (if (eq kind :max-depth) max-depth max-string-length)
+               :cause e
+               :message (format nil "jzon parse failed: ~a" e)))
+      (error 'json-parse-error
+             :cause e
+             :message (format nil "jzon parse failed: ~a" e))))
+
 (defmethod backend-decode ((backend jzon-backend) source
                            &key max-string-length max-depth)
-  (let ((*read-default-float-format* 'double-float)
-        (text (%source-string source)))
+  (let ((*read-default-float-format* 'double-float))
     (handler-case
         (check-decode-limits
          (%from-jzon (com.inuoe.jzon:parse
-                      text
+                      (%source-string source)
                       :max-string-length (%jzon-max-string-length max-string-length)
                       :max-depth (%jzon-max-depth max-depth)))
          ;; Only limits jzon cannot express (0) are left to check here.
@@ -136,14 +165,8 @@ cap, 65535."
                                  max-string-length)
          :max-depth (and max-depth (< max-depth 1) max-depth))
       (json-error (e) (error e))
-      (com.inuoe.jzon:json-parse-limit-error (e)
-        (let ((kind (%limit-kind e)))
-          (error 'json-parse-limit-error
-                 :limit kind
-                 :value (if (eq kind :max-depth) max-depth max-string-length)
-                 :message (format nil "jzon parse failed: ~a" e))))
       (error (e)
-        (error 'json-parse-error
-               :message (format nil "jzon parse failed: ~a" e))))))
+        (%protocol-error e :max-string-length max-string-length
+                           :max-depth max-depth)))))
 
 (use-jzon-backend)

@@ -29,9 +29,20 @@
 limit (the default). JSON-RPC peers (ACP, MCP) carry whole files and tool
 results, so the protocol sets no cap; bind this to cap untrusted input.")
 
-(defvar *json-max-depth* nil
-  "Deepest array/object nesting DECODE accepts, or NIL for no limit (the
-default; a backend may still have an implementation cap, jzon's is 65535).")
+(defvar *json-max-depth* 512
+  "Deepest array/object nesting DECODE accepts, or NIL for no limit. The
+default, 512, stops hostile input before any recursion; with NIL a backend
+may still have a cap (jzon's is 65535), and a recursive parser (yason) may
+exhaust the stack on very deep input.")
+
+(defvar *json-max-number-length* 4300
+  "Longest number token (characters, sign and exponent included) DECODE
+accepts, or NIL for no limit. The default is Python's int_max_str_digits:
+long digit strings cost quadratic time to read.")
+
+(defconstant +max-exponent+ 100000
+  "Largest exponent magnitude DECODE reads. Far outside every float format;
+larger ones would build a huge bignum first.")
 
 (defclass json-backend () ()
   (:documentation "Base class for json-protocol backends."))
@@ -77,6 +88,101 @@ has no limits of its own."
                           (loop for x across v do (walk x (1+ depth))))))))
       (walk value 0)))
   value)
+
+(defun %number-limit-error (limit)
+  (%limit-error :max-number-length limit))
+
+(defun %exponent-error ()
+  (error 'json-parse-error
+         :message (format nil "number exponent beyond ~d" +max-exponent+)))
+
+(defmacro %scan-source (text type max-depth max-number-length)
+  "Body of CHECK-SOURCE-LIMITS for TEXT declared as TYPE."
+  `(let ((text ,text)
+         (n (length ,text))
+         (i 0)
+         (depth 0))
+     (declare (type ,type text)
+              (type fixnum n i depth)
+              (optimize speed))
+     (loop while (< i n) do
+       (let ((c (char text i)))
+         (cond
+           ((char= c #\")
+            ;; Skip the string, escapes included; the parser checks it.
+            (incf i)
+            (loop while (< i n) do
+              (let ((d (char text i)))
+                (incf i)
+                (cond ((char= d #\\) (incf i))
+                      ((char= d #\") (return))))))
+           ((or (char= c #\[) (char= c #\{))
+            (incf depth)
+            (when (and ,max-depth (> depth (the fixnum ,max-depth)))
+              (%limit-error :max-depth ,max-depth))
+            (incf i))
+           ((or (char= c #\]) (char= c #\}))
+            (when (plusp depth) (decf depth))
+            (incf i))
+           ((or (char= c #\-) (char<= #\0 c #\9))
+            (let ((start i) (in-exponent nil) (exponent 0))
+              (declare (type fixnum start exponent))
+              (loop while (< i n) do
+                (let ((d (char text i)))
+                  (cond ((char<= #\0 d #\9)
+                         (when (and in-exponent (<= exponent +max-exponent+))
+                           (setf exponent (+ (* exponent 10)
+                                             (- (char-code d) (char-code #\0))))))
+                        ((or (char= d #\e) (char= d #\E)) (setf in-exponent t))
+                        ((or (char= d #\+) (char= d #\-) (char= d #\.)))
+                        (t (return)))
+                  (incf i)))
+              (when (and ,max-number-length
+                         (> (- i start) (the fixnum ,max-number-length)))
+                (%number-limit-error ,max-number-length))
+              (when (> exponent +max-exponent+)
+                (%exponent-error))))
+           (t (incf i)))))))
+
+(defun check-source-limits (text &key max-depth max-number-length)
+  "Scan JSON TEXT before it is parsed, in one pass and without recursion.
+Signal JSON-PARSE-LIMIT-ERROR when arrays/objects nest deeper than MAX-DEPTH
+or a number token is longer than MAX-NUMBER-LENGTH characters (NIL: no
+limit), and JSON-PARSE-ERROR for a number whose exponent is beyond
++MAX-EXPONENT+ in magnitude. Strings are skipped; other malformed text is
+left to the parser. Returns TEXT."
+  (check-type text string)
+  (check-type max-depth (or null (integer 0)))
+  (check-type max-number-length (or null (integer 0)))
+  (let ((max-depth (and max-depth (min max-depth most-positive-fixnum)))
+        (max-number-length (and max-number-length
+                                (min max-number-length most-positive-fixnum))))
+    (etypecase text
+      ((simple-array character (*))
+       (%scan-source text (simple-array character (*)) max-depth max-number-length))
+      (simple-base-string
+       (%scan-source text simple-base-string max-depth max-number-length))
+      (string
+       (%scan-source text string max-depth max-number-length))))
+  text)
+
+(defun %octets-text (octets)
+  "OCTETS as UTF-8 text; invalid UTF-8 signals JSON-PARSE-ERROR."
+  (handler-case (encoding-protocol:decode octets :encoding :utf-8)
+    (encoding-protocol:encoding-error (e)
+      (error 'json-parse-error
+             :cause e
+             :message (format nil "invalid UTF-8: ~a" e)))))
+
+(defun %source-text (source)
+  "SOURCE (string, octet vector or character stream) as a string."
+  (etypecase source
+    (string source)
+    (vector (%octets-text source))
+    (stream
+     (with-output-to-string (o)
+       (loop for c = (read-char source nil nil)
+             while c do (write-char c o))))))
 
 (defun null-p (object)
   (eq object :null))
@@ -128,16 +234,25 @@ ENSURE-ASCII (T), SORT-KEYS (NIL), ALLOW-NAN (T). transformers' tojson is
         (backend-encode *json-backend* value :stream stream :false-nil false-nil))))
 
 (defun decode (source &key (max-string-length *json-max-string-length*)
-                          (max-depth *json-max-depth*))
-  "Decode SOURCE via *JSON-BACKEND*. MAX-STRING-LENGTH and MAX-DEPTH default
-to *JSON-MAX-STRING-LENGTH* and *JSON-MAX-DEPTH* (NIL: no limit); input past
-either signals JSON-PARSE-LIMIT-ERROR."
+                        (max-depth *json-max-depth*)
+                        (max-number-length *json-max-number-length*))
+  "Decode SOURCE (string, UTF-8 octet vector or character stream) via
+*JSON-BACKEND*. MAX-STRING-LENGTH, MAX-DEPTH and MAX-NUMBER-LENGTH default to
+*JSON-MAX-STRING-LENGTH* (NIL: no limit), *JSON-MAX-DEPTH* (512) and
+*JSON-MAX-NUMBER-LENGTH* (4300); input past one signals
+JSON-PARSE-LIMIT-ERROR. Depth and numbers are checked before the backend
+parses (CHECK-SOURCE-LIMITS). Every other failure, invalid UTF-8 included,
+is a JSON-PARSE-ERROR whose JSON-ERROR-CAUSE is the original condition."
   (check-type max-string-length (or null (integer 0)))
   (check-type max-depth (or null (integer 0)))
+  (check-type max-number-length (or null (integer 0)))
   (unless *json-backend*
     (error 'json-parse-error :message "*json-backend* is unbound — load json-backend-jzon"))
-  (backend-decode *json-backend* source
-                  :max-string-length max-string-length :max-depth max-depth))
+  (let ((text (%source-text source)))
+    (check-source-limits text :max-depth max-depth
+                              :max-number-length max-number-length)
+    (backend-decode *json-backend* text
+                    :max-string-length max-string-length :max-depth max-depth)))
 
 (defun encode-to-octets (value &rest options
                          &key false-nil style indent item-separator key-separator
@@ -148,10 +263,12 @@ either signals JSON-PARSE-LIMIT-ERROR."
   (encoding-protocol:encode (apply #'encode value options) :encoding :utf-8))
 
 (defun decode-octets (octets &key (max-string-length *json-max-string-length*)
-                                  (max-depth *json-max-depth*))
-  "DECODE UTF-8 OCTETS."
-  (decode (encoding-protocol:decode octets :encoding :utf-8)
-          :max-string-length max-string-length :max-depth max-depth))
+                               (max-depth *json-max-depth*)
+                               (max-number-length *json-max-number-length*))
+  "DECODE UTF-8 OCTETS. Invalid UTF-8 signals JSON-PARSE-ERROR."
+  (decode (%octets-text octets)
+          :max-string-length max-string-length :max-depth max-depth
+          :max-number-length max-number-length))
 
 (defun install-http-json-hooks ()
   "If http-protocol is loaded, bind *json-encoder* / *json-decoder* and :json serdes.

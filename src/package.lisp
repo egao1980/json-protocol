@@ -12,8 +12,11 @@
            #:json-limit-error-value
            #:*json-max-string-length*
            #:*json-max-depth*
+           #:*json-max-number-length*
            #:check-decode-limits
+           #:check-source-limits
            #:json-error-message
+           #:json-error-cause
            #:*json-backend*
            #:json-backend
            #:backend-encode

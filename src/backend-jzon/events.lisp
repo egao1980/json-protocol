@@ -6,8 +6,16 @@
   ((jzon :initarg :jzon :reader %jzon-parser)
    (max-depth :initarg :max-depth :initform nil :reader %max-depth
               :documentation "Protocol depth limit, or NIL: none.")
+   (max-string-length :initarg :max-string-length :initform nil
+                      :reader %max-string-length
+                      :documentation "Protocol string limit, or NIL: none.")
    (depth :initform 0 :accessor %depth
           :documentation "Arrays/objects open, counted across both read APIs (#34).")))
+
+(defun %parser-error (parser e)
+  "Signal the json-protocol condition for jzon condition E read by PARSER."
+  (%protocol-error e :max-string-length (%max-string-length parser)
+                     :max-depth (%max-depth parser)))
 
 (defun %event-depth-error (parser)
   (let ((limit (%max-depth parser)))
@@ -16,13 +24,18 @@
            :message (format nil "max-depth ~d exceeded" limit))))
 
 (defun %event-source (source)
-  "Normalize SOURCE for jzon:make-parser."
-  (etypecase source
-    (stream source)
-    (pathname source)
-    (string source)
-    ((vector (unsigned-byte 8))
-     (encoding-protocol:decode source :encoding :utf-8))))
+  "Normalize SOURCE for jzon:make-parser. Text in memory (a string or UTF-8
+octets) is scanned first for over-long numbers and huge exponents (#51);
+a stream or pathname is not."
+  (flet ((scan (text)
+           (check-source-limits text :max-number-length *json-max-number-length*)))
+    (etypecase source
+      (stream source)
+      (pathname source)
+      (string (scan source))
+      ((vector (unsigned-byte 8))
+       (scan (handler-case (encoding-protocol:decode source :encoding :utf-8)
+               (error (e) (%protocol-error e))))))))
 
 (defmethod serdes-protocol:backend-make-event-parser
     ((backend json-serdes-backend) source
@@ -39,12 +52,14 @@ defaults (1 MiB strings, depth 128) are never used (#25)."
                    :backend (serdes-protocol:find-backend :json)
                    :source source
                    :jzon parser
-                   :max-depth max-depth)))
+                   :max-depth max-depth
+                   :max-string-length max-string-length)))
 
 ;; jzon's token reader takes no depth limit: count containers here.
 (defmethod serdes-protocol:parse-next-event ((parser json-event-parser))
   (multiple-value-bind (event value)
-      (com.inuoe.jzon:parse-next (%jzon-parser parser))
+      (handler-case (com.inuoe.jzon:parse-next (%jzon-parser parser))
+        (com.inuoe.jzon:json-error (e) (%parser-error parser e)))
     (case event
       ((:begin-array :begin-object)
        (let ((limit (%max-depth parser)))
@@ -77,7 +92,8 @@ defaults (1 MiB strings, depth 128) are never used (#25)."
              (com.inuoe.jzon:json-parse-limit-error (e)
                (if (and room (eq :max-depth (%limit-kind e)))
                    (%event-depth-error parser)
-                   (error e))))))
+                   (%parser-error parser e)))
+             (com.inuoe.jzon:json-error (e) (%parser-error parser e)))))
     (cond ((eq element :eof)
            ;; Inside a container, :eof means jzon read its closing bracket.
            (when (plusp (%depth parser))

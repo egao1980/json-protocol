@@ -130,22 +130,25 @@ JSON whitespace may follow it (#35)."
 
 (defmethod backend-decode ((backend yason-backend) source
                            &key max-string-length max-depth)
-  (let ((*read-default-float-format* 'double-float)
-        (text (etypecase source
-                (string source)
-                ((vector (unsigned-byte 8))
-                 (encoding-protocol:decode source :encoding :utf-8))
-                (stream
-                 (with-output-to-string (o)
-                   (loop for c = (read-char source nil nil)
-                         while c do (write-char c o)))))))
-    ;; yason's parser has no string or depth limits: check the result.
+  ;; yason's parser has no string or depth limits: check the result. Its
+  ;; parser recurses, so DECODE bounds the depth before it runs (#52).
+  (let ((*read-default-float-format* 'double-float))
     (handler-case
         (check-decode-limits
-         (%from-yason (%parse-one-document text))
+         (%from-yason
+          (%parse-one-document
+           (etypecase source
+             (string source)
+             ((vector (unsigned-byte 8))
+              (encoding-protocol:decode source :encoding :utf-8))
+             (stream
+              (with-output-to-string (o)
+                (loop for c = (read-char source nil nil)
+                      while c do (write-char c o)))))))
          :max-string-length max-string-length
          :max-depth max-depth)
       (json-error (e) (error e))
       (error (e)
         (error 'json-parse-error
+               :cause e
                :message (format nil "yason parse failed: ~a" e))))))
