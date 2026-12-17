@@ -28,10 +28,13 @@ Backends **0.3.1**: jzon event reads keep the depth limit across `parse-next-eve
 (stack-json:decode "{\"a\":false}")                 ; nick; "a" → NIL
 ```
 
-**Decode limits:** none by default — strings of any length, nesting to the backend's cap (jzon 65535), since JSON-RPC peers (ACP, MCP) carry whole files. Cap untrusted input per call or by binding a special; past a limit `decode` signals `json-parse-limit-error` (both a `json-parse-error` and a `json-limit-error`; `json-limit-error-limit` → `:max-string-length` / `:max-depth`). The jzon event parser uses the same specials, for events and elements alike.
+**Decode limits** (`json-protocol` 0.4.0, backends 0.4.0): strings have no length limit by default, since JSON-RPC peers (ACP, MCP) carry whole files. Nesting stops at 512 (`*json-max-depth*`) and a number token at 4300 characters (`*json-max-number-length*`, Python's `int_max_str_digits`); `nil` lifts either. A number with an exponent beyond ±100000 is always a `json-parse-error`. Depth and numbers are checked in one pass before the backend parses (`check-source-limits`), so hostile input fails at once and never exhausts the stack. Past a limit `decode` signals `json-parse-limit-error` (both a `json-parse-error` and a `json-limit-error`; `json-limit-error-limit` → `:max-string-length` / `:max-depth` / `:max-number-length`). The jzon event parser uses the same specials, for events and elements alike; it checks numbers for string and octet sources, not for streams and pathnames.
+
+**Decode errors:** every decode failure is a `json-parse-error`: syntax errors from the event parser, invalid UTF-8 in octets, backend errors. `json-error-cause` returns the original condition.
 
 ```lisp
 (json-protocol:decode text :max-string-length (* 16 1024 1024) :max-depth 64)
+(json-protocol:decode text :max-depth nil :max-number-length nil) ; no limits
 (let ((json-protocol:*json-max-string-length* 65536)) (json-protocol:decode text))
 ```
 
