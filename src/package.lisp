@@ -33,6 +33,7 @@
            #:json-serdes-backend
            #:make-json-serdes-backend
            #:use-json-serdes-backend
-           #:write-python-json))
+           #:write-python-json
+           #:make-source-limits-stream))
 
 (in-package #:json-protocol)
