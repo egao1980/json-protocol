@@ -113,12 +113,37 @@ encoder, so alist order is kept and nested alists stay objects."
 (defun %json-whitespace-p (char)
   (member char '(#\Space #\Tab #\Linefeed #\Return)))
 
-(defun %parse-one-document (text)
+(defun %from-pairs (value policy max-string-length)
+  "Yason alists keep all members in order. Symbolic booleans leave NIL for {}."
+  (labels ((checked (string)
+             (check-decode-limits string :max-string-length max-string-length))
+           (convert (v)
+             (cond ((eq v 'yason:false) nil)
+                   ((eq v 'yason:true) t)
+                   ((stringp v) (checked v))
+                   ((vectorp v) (map 'vector #'convert v))
+                   ((listp v)
+                    (let ((object (make-hash-table :test #'equal)))
+                      (loop for (key . raw) in v
+                            for name = (checked key)
+                            for child = (convert raw)
+                            for present = (nth-value 1 (gethash name object))
+                            do (when (and present (eq policy :error))
+                                 (error 'json-parse-error
+                                        :message (format nil "Duplicate JSON name ~A" name)))
+                               (unless (and present (eq policy :first))
+                                 (setf (gethash name object) child)))
+                      object))
+                   (t v))))
+    (convert value)))
+
+(defun %parse-one-document (text &key pairs)
   "Parse TEXT as one JSON value: yason stops after the first value, so only
 JSON whitespace may follow it (#35)."
   (with-input-from-string (in text)
     (prog1 (yason:parse in
-                        :object-as :hash-table
+                        :object-as (if pairs :alist :hash-table)
+                        :json-booleans-as-symbols pairs
                         :json-arrays-as-vectors t
                         :json-nulls-as-keyword t)
       (loop for char = (read-char in nil nil)
@@ -129,24 +154,29 @@ JSON whitespace may follow it (#35)."
                                          char))))))
 
 (defmethod backend-decode ((backend yason-backend) source
-                           &key max-string-length max-depth)
-  ;; yason's parser has no string or depth limits: check the result. Its
-  ;; parser recurses, so DECODE bounds the depth before it runs (#52).
+                           &key max-string-length max-depth
+                             (duplicate-keys *json-duplicate-keys*))
   (let ((*read-default-float-format* 'double-float))
     (handler-case
-        (check-decode-limits
-         (%from-yason
-          (%parse-one-document
-           (etypecase source
-             (string source)
-             ((vector (unsigned-byte 8))
-              (encoding-protocol:decode source :encoding :utf-8))
-             (stream
-              (with-output-to-string (o)
-                (loop for c = (read-char source nil nil)
-                      while c do (write-char c o)))))))
-         :max-string-length max-string-length
-         :max-depth max-depth)
+        (let ((text (etypecase source
+                      (string source)
+                      ((vector (unsigned-byte 8))
+                       (encoding-protocol:decode source :encoding :utf-8))
+                      (stream
+                       (with-output-to-string (o)
+                         (loop for c = (read-char source nil nil)
+                               while c do (write-char c o)))))))
+          (if (eq duplicate-keys :backend)
+              (check-decode-limits (%from-yason (%parse-one-document text))
+                                   :max-string-length max-string-length
+                                   :max-depth max-depth)
+              (progn
+                ;; Direct callers can bypass DECODE's depth preflight. Yason
+                ;; recurses and a discarded member could hide excess depth.
+                (when max-depth
+                  (check-source-limits text :max-depth max-depth))
+                (%from-pairs (%parse-one-document text :pairs t)
+                             duplicate-keys max-string-length))))
       (json-error (e) (error e))
       (error (e)
         (error 'json-parse-error

@@ -18,6 +18,7 @@
            #:json-error-message
            #:json-error-cause
            #:*json-backend*
+           #:*json-duplicate-keys*
            #:json-backend
            #:backend-encode
            #:backend-decode
