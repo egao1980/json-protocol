@@ -93,3 +93,15 @@
   #+sbcl
   (ok (signals (encode sb-ext:double-float-positive-infinity :allow-nan nil)
                'json-encode-error)))
+
+(deftest-parametrize python-style-float-extremes
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  ;; json-protocol#61: the infinity check overflowed on the largest finite
+  ;; floats outside SBCL and ECL.
+  (with-backend (backend)
+    (ok (string= "1.7976931348623157e+308"
+                 (encode most-positive-double-float :style :python)))
+    (ok (string= "-1.7976931348623157e+308"
+                 (encode most-negative-double-float :style :python)))
+    (ok (string= "[1.7976931348623157e+308]"
+                 (encode (vector most-positive-double-float) :style :python)))))

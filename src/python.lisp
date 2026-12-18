@@ -76,9 +76,9 @@ the first occurrence of a key kept, a hash-table in code point key order
            #+ecl (ext:float-nan-p x)
            #-(or sbcl ecl) (/= x x))
          (infinity-p (x)
-           #+sbcl (sb-ext:float-infinity-p x)
-           #+ecl (ext:float-infinity-p x)
-           #-(or sbcl ecl) (and (/= x 0) (= x (* 2 x)))))
+           ;; A comparison never overflows; (= x (* 2 x)) does on the
+           ;; largest finite floats where float traps are enabled.
+           (> (abs x) most-positive-long-float)))
     (cond ((nan-p x) :nan)
           ((infinity-p x) (if (plusp x) :infinity :-infinity)))))
 
