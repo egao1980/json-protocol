@@ -55,11 +55,26 @@ larger ones would build a huge bignum first.")
    hash-table members sorted by STRING< on the key strings, and emit compact
    output. See ENCODE."))
 
-(defgeneric backend-decode (backend source &key max-string-length max-depth)
+(defvar *json-duplicate-keys* :backend
+  "Default treatment of repeated object names in DECODE, DECODE-OCTETS and
+BACKEND-DECODE. One of :BACKEND (native behavior), :FIRST, :LAST or :ERROR.")
+
+(defgeneric backend-decode (backend source &key max-string-length max-depth duplicate-keys)
   (:documentation "Decode SOURCE (string, octet-vector, or character stream) to Lisp.
    MAX-STRING-LENGTH / MAX-DEPTH: NIL means no limit. Input past a limit
    signals JSON-PARSE-LIMIT-ERROR. A backend without native limits calls
-   CHECK-DECODE-LIMITS on its result. See DECODE."))
+   CHECK-DECODE-LIMITS on its result. DUPLICATE-KEYS defaults to
+   *JSON-DUPLICATE-KEYS* and follows DECODE."))
+
+(defun %check-duplicate-keys (policy)
+  (unless (member policy '(:backend :first :last :error))
+    (error 'type-error :datum policy :expected-type '(member :backend :first :last :error))))
+
+(defmethod backend-decode :before ((backend json-backend) source
+                                   &key max-string-length max-depth
+                                     (duplicate-keys *json-duplicate-keys*))
+  (declare (ignore source max-string-length max-depth))
+  (%check-duplicate-keys duplicate-keys))
 
 (defun %limit-error (limit value)
   (error 'json-parse-limit-error
@@ -356,14 +371,19 @@ ENSURE-ASCII (T), SORT-KEYS (NIL), ALLOW-NAN (T). transformers' tojson is
 
 (defun decode (source &key (max-string-length *json-max-string-length*)
                         (max-depth *json-max-depth*)
-                        (max-number-length *json-max-number-length*))
+                        (max-number-length *json-max-number-length*)
+                        (duplicate-keys *json-duplicate-keys*))
   "Decode SOURCE (string, UTF-8 octet vector or character stream) via
 *JSON-BACKEND*. MAX-STRING-LENGTH, MAX-DEPTH and MAX-NUMBER-LENGTH default to
 *JSON-MAX-STRING-LENGTH* (NIL: no limit), *JSON-MAX-DEPTH* (512) and
 *JSON-MAX-NUMBER-LENGTH* (4300); input past one signals
 JSON-PARSE-LIMIT-ERROR. Depth and numbers are checked before the backend
-parses (CHECK-SOURCE-LIMITS). Every other failure, invalid UTF-8 included,
-is a JSON-PARSE-ERROR whose JSON-ERROR-CAUSE is the original condition."
+parses (CHECK-SOURCE-LIMITS). Other parse failures, including invalid UTF-8,
+signal JSON-PARSE-ERROR. DUPLICATE-KEYS defaults to *JSON-DUPLICATE-KEYS*.
+For repeated names in the same object, :FIRST or :LAST keeps that value,
+:ERROR signals JSON-PARSE-ERROR and :BACKEND uses the parser's default.
+Names are case sensitive and compared after decoding escapes."
+  (%check-duplicate-keys duplicate-keys)
   (check-type max-string-length (or null (integer 0)))
   (check-type max-depth (or null (integer 0)))
   (check-type max-number-length (or null (integer 0)))
@@ -373,6 +393,7 @@ is a JSON-PARSE-ERROR whose JSON-ERROR-CAUSE is the original condition."
     (check-source-limits text :max-depth max-depth
                               :max-number-length max-number-length)
     (backend-decode *json-backend* text
+                    :duplicate-keys duplicate-keys
                     :max-string-length max-string-length :max-depth max-depth)))
 
 (defun encode-to-octets (value &rest options
@@ -385,9 +406,12 @@ is a JSON-PARSE-ERROR whose JSON-ERROR-CAUSE is the original condition."
 
 (defun decode-octets (octets &key (max-string-length *json-max-string-length*)
                                (max-depth *json-max-depth*)
-                               (max-number-length *json-max-number-length*))
+                               (max-number-length *json-max-number-length*)
+                               (duplicate-keys *json-duplicate-keys*))
   "DECODE UTF-8 OCTETS. Invalid UTF-8 signals JSON-PARSE-ERROR."
+  (%check-duplicate-keys duplicate-keys)
   (decode (%octets-text octets)
+          :duplicate-keys duplicate-keys
           :max-string-length max-string-length :max-depth max-depth
           :max-number-length max-number-length))
 

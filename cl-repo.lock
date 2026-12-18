@@ -55,10 +55,10 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("json-backend-jzon.asd"
-   "sha256:1612b707645a50feb997da3a4504a77ba2d97d5410e9ee07a589f53dc7722f1b")
+   "sha256:964eff6882d8f28e2cfe64a56f7d7b8051d9b1b35355787a49e63a8d3317666f")
   ("json-backend-yason.asd"
-   "sha256:cba45f1cd99ae7ceba098e00d01147da82c4fe7ccdcaada797978522d040236b")
+   "sha256:d59b30c8267df3cde0e5518c72c11a46ee3e92d807ec1990e828dee37f7dd72f")
   ("json-protocol.asd"
-   "sha256:501cab30c5efda8a73bdec45607987f66caf9ade9a90712ae0f4ddf9d836efba")
+   "sha256:cf005e7c0ee8e0029853db7abcdc1750cf6f2af197aad5590beb6199db0f391a")
   ("qlfile"
    "sha256:f05f4fc4600f7fe917243856c4fbe5d5225c40afa2a224bc4dc5b22959e2d109")))

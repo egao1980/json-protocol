@@ -20,6 +20,23 @@ Backends **0.3.1**: jzon event reads keep the depth limit across `parse-next-eve
 
 `publish-checkout.yml` publishes each system as its own package, tagged with its own `.asd` `:version`. Bump the `.asd` to release; there is no tag override.
 
+## Duplicate object names
+
+In 0.6.0, `decode`, `decode-octets` and `backend-decode` accept
+`:duplicate-keys`. Use `:first` to keep the first value, `:last` to
+keep the last or `:error` to signal `json-parse-error` with the offending
+name in `json-error-message`. For example, use
+`(stack-json:decode text :duplicate-keys :error)` to require unique names.
+
+The keyword defaults to `*json-duplicate-keys*`. Its initial value,
+`:backend`, preserves the existing behavior. Jzon keeps the last value
+and Yason rejects duplicates. An explicit keyword overrides a binding.
+
+Names are compared after decoding escapes, case sensitively and separately
+for each object. All values must still parse, including discarded values.
+The option concerns document decoding. It does not change encoding or
+the event reader. Custom `backend-decode` methods must accept the new keyword.
+
 ## Quick use
 
 ```lisp
