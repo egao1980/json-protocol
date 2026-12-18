@@ -67,18 +67,28 @@ hash-table in sorted key order (STRING<). Nothing goes through an intermediate h
   (com.inuoe.jzon:with-writer (writer :stream stream)
     (%write writer value)))
 
+(declaim (inline %jzon-scalar))
+
+(defun %jzon-scalar (value)
+  "Normalize JSON null and reject non-finite results of numeric overflow."
+  (cond ((eq value 'null) :null)
+        ;; ECL can return an infinity for 1e400 without signalling overflow.
+        ((and (floatp value)
+              (not (<= most-negative-long-float value most-positive-long-float)))
+         (error 'json-parse-error :message "JSON number outside the floating-point range"))
+        (t value)))
+
 (defun %from-jzon (value)
   "Copy jzon's VALUE with CL:NULL mapped to :null. Iterative: depth costs no
 stack, so jzon's own cap (65535) is safe here (#52)."
-  (flet ((scalar (v) (if (eq v 'null) :null v))
-         (container-p (v)
+  (flet ((container-p (v)
            (or (hash-table-p v) (and (vectorp v) (not (stringp v)))))
          (shell (v)
            (if (hash-table-p v)
                (make-hash-table :test #'equal :size (hash-table-count v))
                (make-array (length v)))))
     (if (not (container-p value))
-        (scalar value)
+        (%jzon-scalar value)
         (let* ((root (shell value))
                (work (list (cons value root))))
           (loop while work do
@@ -88,7 +98,7 @@ stack, so jzon's own cap (65535) is safe here (#52)."
                            (let ((copy (shell v)))
                              (push (cons v copy) work)
                              copy)
-                           (scalar v))))
+                           (%jzon-scalar v))))
                 (if (hash-table-p from)
                     (maphash (lambda (k v) (setf (gethash k to) (convert v))) from)
                     (loop for v across from
@@ -184,7 +194,7 @@ cause: a limit error for jzon's limit errors, else a JSON-PARSE-ERROR."
                         :message (format nil "max-depth ~D exceeded" limit)))
                (push (when (eq event :begin-object) (make-hash-table :test #'equal)) stack))
               (:object-key (push value stack))
-              (:value (attach (if (eq value 'null) :null value)))
+              (:value (attach (%jzon-scalar value)))
               (:end-object (decf depth) (attach (pop stack)))
               (:end-array (decf depth) (attach (coerce (nreverse (pop stack)) 'vector))))))))))
 
