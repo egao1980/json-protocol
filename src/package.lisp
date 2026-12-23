@@ -35,6 +35,11 @@
            #:make-json-serdes-backend
            #:use-json-serdes-backend
            #:write-python-json
-           #:make-source-limits-stream))
+           #:make-source-limits-stream
+           #:json-foreign-error
+           #:translate-json-error
+           #:with-json-translation
+           #:source-text
+           #:float-special))
 
 (in-package #:json-protocol)

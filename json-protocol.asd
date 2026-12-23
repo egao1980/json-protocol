@@ -1,5 +1,5 @@
 (defsystem "json-protocol"
-  :version "0.6.1"
+  :version "0.7.0"
   :description "CLOS JSON encode/decode protocol for cl-stack (RFC 8259); implements serdes-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -33,6 +33,7 @@
                (:file "hardening-test")
                (:static-file "python-dumps.sexp")
                (:file "python-test")
+               (:file "translation-test")
                (:file "deps-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)

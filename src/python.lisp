@@ -69,8 +69,9 @@ the first occurrence of a key kept, a hash-table in code point key order
             (setf members (stable-sort members #'%code-point< :key #'car)))))
     members))
 
-(defun %py-float-special (x)
-  "NIL for a finite float X, else :NAN, :INFINITY or :-INFINITY."
+(defun float-special (x)
+  "NIL for a finite float X, else :NAN, :INFINITY or :-INFINITY. JSON has
+no text for the last three: backends signal JSON-ENCODE-ERROR for them."
   (flet ((nan-p (x)
            #+sbcl (sb-ext:float-nan-p x)
            #+ecl (ext:float-nan-p x)
@@ -132,7 +133,7 @@ so the shortest rounding that reads back as X wins."
 (defun %py-write-float (x stream allow-nan)
   "Write float X as Python's repr: fixed notation for 1e-4 <= |X| < 1e16
 (always with a fractional part), else d[.ddd]e±XX."
-  (let ((special (%py-float-special x)))
+  (let ((special (float-special x)))
     (when special
       (unless allow-nan
         (error 'json-encode-error

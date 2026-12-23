@@ -47,9 +47,9 @@ larger ones would build a huge bignum first.")
 (defclass json-backend () ()
   (:documentation "Base class for json-protocol backends."))
 
-(defgeneric backend-encode (backend value &key stream false-nil)
+(defgeneric backend-encode (backend value &key stream)
   (:documentation "Encode VALUE to JSON string, or write to STREAM when non-nil.
-   FALSE-NIL is reserved; default nil means Lisp NIL → JSON false.
+   Lisp NIL is JSON false, :NULL is JSON null.
    Methods must write alist members in alist order (first occurrence of a
    duplicate key wins), without passing them through a hash-table, write
    hash-table members sorted by STRING< on the key strings, and emit compact
@@ -67,8 +67,8 @@ BACKEND-DECODE. One of :BACKEND (native behavior), :FIRST, :LAST or :ERROR.")
    *JSON-DUPLICATE-KEYS* and follows DECODE."))
 
 (defun %check-duplicate-keys (policy)
-  (unless (member policy '(:backend :first :last :error))
-    (error 'type-error :datum policy :expected-type '(member :backend :first :last :error))))
+  (check-type policy (member :backend :first :last :error))
+  policy)
 
 (defmethod backend-decode :before ((backend json-backend) source
                                    &key max-string-length max-depth
@@ -304,21 +304,21 @@ open."
 
 (defun %octets-text (octets)
   "OCTETS as UTF-8 text; invalid UTF-8 signals JSON-PARSE-ERROR."
-  (handler-case (encoding-protocol:decode octets :encoding :utf-8)
-    (encoding-protocol:encoding-error (e)
-      (error 'json-parse-error
-             :cause e
-             :message (format nil "invalid UTF-8: ~a" e)))))
+  (with-json-translation (json-parse-error :prefix "invalid UTF-8")
+    (encoding-protocol:decode octets :encoding :utf-8)))
 
-(defun %source-text (source)
-  "SOURCE (string, octet vector or character stream) as a string."
-  (etypecase source
-    (string source)
-    (vector (%octets-text source))
-    (stream
-     (with-output-to-string (o)
-       (loop for c = (read-char source nil nil)
-             while c do (write-char c o))))))
+(defun source-text (source)
+  "SOURCE (string, UTF-8 octet vector or character stream) as a string, for
+BACKEND-DECODE methods called with a source DECODE has not read yet. Invalid
+UTF-8 and stream errors signal JSON-PARSE-ERROR."
+  (with-json-translation (json-parse-error :prefix "JSON source")
+    (etypecase source
+      (string source)
+      (vector (%octets-text source))
+      (stream
+       (with-output-to-string (o)
+         (loop for c = (read-char source nil nil)
+               while c do (write-char c o)))))))
 
 (defun null-p (object)
   (eq object :null))
@@ -349,6 +349,7 @@ json.dumps's defaults and any of them selects :PYTHON: INDENT,
 ITEM-SEPARATOR / KEY-SEPARATOR (\", \" and \": \"; \",\" with INDENT),
 ENSURE-ASCII (T), SORT-KEYS (NIL), ALLOW-NAN (T). transformers' tojson is
 (encode x :style :python :ensure-ascii nil :indent indent)."
+  (declare (ignore false-nil))
   (check-type style (member :compact :python))
   (if (or (eq style :python) indent-p item-separator-p key-separator-p
           ensure-ascii-p sort-keys-p allow-nan-p)
@@ -367,7 +368,7 @@ ENSURE-ASCII (T), SORT-KEYS (NIL), ALLOW-NAN (T). transformers' tojson is
         (unless *json-backend*
           (error 'json-encode-error
                  :message "*json-backend* is unbound — load json-backend-jzon"))
-        (backend-encode *json-backend* value :stream stream :false-nil false-nil))))
+        (backend-encode *json-backend* value :stream stream))))
 
 (defun decode (source &key (max-string-length *json-max-string-length*)
                         (max-depth *json-max-depth*)
@@ -389,7 +390,7 @@ Names are case sensitive and compared after decoding escapes."
   (check-type max-number-length (or null (integer 0)))
   (unless *json-backend*
     (error 'json-parse-error :message "*json-backend* is unbound — load json-backend-jzon"))
-  (let ((text (%source-text source)))
+  (let ((text (source-text source)))
     (check-source-limits text :max-depth max-depth
                               :max-number-length max-number-length)
     (backend-decode *json-backend* text
@@ -409,7 +410,6 @@ Names are case sensitive and compared after decoding escapes."
                                (max-number-length *json-max-number-length*)
                                (duplicate-keys *json-duplicate-keys*))
   "DECODE UTF-8 OCTETS. Invalid UTF-8 signals JSON-PARSE-ERROR."
-  (%check-duplicate-keys duplicate-keys)
   (decode (%octets-text octets)
           :duplicate-keys duplicate-keys
           :max-string-length max-string-length :max-depth max-depth
