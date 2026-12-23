@@ -61,7 +61,11 @@ hash-table in sorted key order (STRING<). Nothing goes through an intermediate h
     ((or (consp value) (vectorp value))
      (com.inuoe.jzon:with-array writer
        (map nil (lambda (x) (%write writer x)) value)))
-    (t (com.inuoe.jzon:write-value writer value))))
+    (t
+     (when (and (floatp value) (float-special value))
+       (error 'json-encode-error
+              :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
+     (com.inuoe.jzon:write-value writer value))))
 
 (defun %stringify (value stream)
   (com.inuoe.jzon:with-writer (writer :stream stream)
@@ -106,26 +110,13 @@ stack, so jzon's own cap (65535) is safe here (#52)."
                           do (setf (svref to i) (convert v)))))))
           root))))
 
-(defun %source-string (source)
-  (etypecase source
-    (string source)
-    ((vector (unsigned-byte 8))
-     (encoding-protocol:decode source :encoding :utf-8))
-    (stream
-     (with-output-to-string (o)
-       (loop for c = (read-char source nil nil)
-             while c do (write-char c o))))))
-
-(defmethod backend-encode ((backend jzon-backend) value &key stream false-nil)
-  (declare (ignore false-nil))
-  (handler-case
-      (if stream
-          (progn (%stringify value stream) (values))
-          (with-output-to-string (out)
-            (%stringify value out)))
-    (error (e)
-      (error 'json-encode-error
-             :message (format nil "jzon encode failed: ~a" e)))))
+(defmethod backend-encode ((backend jzon-backend) value &key stream)
+  (with-json-translation (json-encode-error :prefix "jzon encode failed"
+                                            :types (com.inuoe.jzon:json-error))
+    (if stream
+        (progn (%stringify value stream) (values))
+        (with-output-to-string (out)
+          (%stringify value out)))))
 
 (defun %jzon-max-string-length (n)
   "jzon :max-string-length for protocol limit N (NIL: none). jzon's own
@@ -141,25 +132,32 @@ cap, 65535."
         ((< n 1) 1)
         (t (min n #xFFFF))))
 
-(defun %limit-kind (e)
-  "Which limit jzon condition E reports: jzon only says so in its message."
-  (if (search "depth" (simple-condition-format-control e))
-      :max-depth
-      :max-string-length))
+(defmacro %with-jzon-errors ((&key (limit '(values :max-string-length nil))) &body body)
+  "Run BODY, jzon's conditions and foreign errors translated to
+JSON-PARSE-ERROR. jzon names no limit in its limit condition, so the caller
+says which one tripped: LIMIT is evaluated after a jzon limit error is
+signalled and returns the limit's kind and value."
+  (let ((e (gensym "E")) (kind (gensym "KIND")) (value (gensym "VALUE")))
+    `(with-json-translation (json-parse-error :prefix "jzon parse failed"
+                                              :types (com.inuoe.jzon:json-error))
+       (handler-bind ((com.inuoe.jzon:json-parse-limit-error
+                        (lambda (,e)
+                          (multiple-value-bind (,kind ,value) ,limit
+                            (translate-json-error ,e 'json-parse-limit-error
+                                                  :prefix "jzon parse failed"
+                                                  :limit ,kind :value ,value)))))
+         ,@body))))
 
-(defun %protocol-error (e &key max-string-length max-depth)
-  "Signal the json-protocol condition for jzon condition E, keeping E as the
-cause: a limit error for jzon's limit errors, else a JSON-PARSE-ERROR."
-  (if (typep e 'com.inuoe.jzon:json-parse-limit-error)
-      (let ((kind (%limit-kind e)))
-        (error 'json-parse-limit-error
-               :limit kind
-               :value (if (eq kind :max-depth) max-depth max-string-length)
-               :cause e
-               :message (format nil "jzon parse failed: ~a" e)))
-      (error 'json-parse-error
-             :cause e
-             :message (format nil "jzon parse failed: ~a" e))))
+(defun %native-limit (text max-string-length max-depth)
+  "The limit jzon:parse of TEXT tripped, as kind and value: depth when no
+string limit was given or TEXT nests past MAX-DEPTH (NIL: jzon's cap), else
+string length."
+  (let ((depth (or (%jzon-max-depth max-depth) #xFFFF)))
+    (if (or (null max-string-length)
+            (handler-case (progn (check-source-limits text :max-depth depth) nil)
+              (json-parse-limit-error () t)))
+        (values :max-depth depth)
+        (values :max-string-length max-string-length))))
 
 (defun %parse-members (text policy max-string-length max-depth)
   "Build one value from Jzon events, before a hash table collapses repeated names."
@@ -179,44 +177,41 @@ cause: a limit error for jzon's limit errors, else a JSON-PARSE-ERROR."
                       (unless (and present (eq policy :first))
                         (setf (gethash name object) value))))
                    (t (push value (first stack))))))
-      (com.inuoe.jzon:with-parser
-          (parser text :max-string-length (%jzon-max-string-length max-string-length))
-        (loop
-          (multiple-value-bind (event value) (com.inuoe.jzon:parse-next parser)
-            (when (and (eql max-string-length 0) (stringp value))
-              (check-decode-limits value :max-string-length 0))
-            (ecase event
-              ((nil) (return root))
-              ((:begin-object :begin-array)
-               (when (> (incf depth) limit)
-                 (error 'json-parse-limit-error
-                        :limit :max-depth :value limit
-                        :message (format nil "max-depth ~D exceeded" limit)))
-               (push (when (eq event :begin-object) (make-hash-table :test #'equal)) stack))
-              (:object-key (push value stack))
-              (:value (attach (%jzon-scalar value)))
-              (:end-object (decf depth) (attach (pop stack)))
-              (:end-array (decf depth) (attach (coerce (nreverse (pop stack)) 'vector))))))))))
+      (%with-jzon-errors (:limit (values :max-string-length max-string-length))
+        (com.inuoe.jzon:with-parser
+            (parser text :max-string-length (%jzon-max-string-length max-string-length))
+          (loop
+            (multiple-value-bind (event value) (com.inuoe.jzon:parse-next parser)
+              (when (and (eql max-string-length 0) (stringp value))
+                (check-decode-limits value :max-string-length 0))
+              (ecase event
+                ((nil) (return root))
+                ((:begin-object :begin-array)
+                 (when (> (incf depth) limit)
+                   (error 'json-parse-limit-error
+                          :limit :max-depth :value limit
+                          :message (format nil "max-depth ~D exceeded" limit)))
+                 (push (when (eq event :begin-object) (make-hash-table :test #'equal)) stack))
+                (:object-key (push value stack))
+                (:value (attach (%jzon-scalar value)))
+                (:end-object (decf depth) (attach (pop stack)))
+                (:end-array (decf depth) (attach (coerce (nreverse (pop stack)) 'vector)))))))))))
 
 (defmethod backend-decode ((backend jzon-backend) source
                            &key max-string-length max-depth
                              (duplicate-keys *json-duplicate-keys*))
-  (let ((*read-default-float-format* 'double-float))
-    (handler-case
-        (let ((text (%source-string source)))
-          ;; Native parsing keeps the last value. At string limit zero it
-          ;; could overwrite a one-character string before we check it.
-          (if (or (member duplicate-keys '(:first :error))
-                  (eql max-string-length 0) (eql max-depth 0))
-              (%parse-members text duplicate-keys max-string-length max-depth)
-              (%from-jzon
-               (com.inuoe.jzon:parse
-                text
-                :max-string-length (%jzon-max-string-length max-string-length)
-                :max-depth (%jzon-max-depth max-depth)))))
-      (json-error (e) (error e))
-      (error (e)
-        (%protocol-error e :max-string-length max-string-length
-                           :max-depth max-depth)))))
+  (let ((*read-default-float-format* 'double-float)
+        (text (source-text source)))
+    ;; Native parsing keeps the last value. At string limit zero it
+    ;; could overwrite a one-character string before we check it.
+    (if (or (member duplicate-keys '(:first :error))
+            (eql max-string-length 0) (eql max-depth 0))
+        (%parse-members text duplicate-keys max-string-length max-depth)
+        (%with-jzon-errors (:limit (%native-limit text max-string-length max-depth))
+          (%from-jzon
+           (com.inuoe.jzon:parse
+            text
+            :max-string-length (%jzon-max-string-length max-string-length)
+            :max-depth (%jzon-max-depth max-depth)))))))
 
 (use-jzon-backend)

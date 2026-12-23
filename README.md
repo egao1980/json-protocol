@@ -51,6 +51,8 @@ the event reader. Custom `backend-decode` methods must accept the new keyword.
 
 **Decode errors:** every decode failure is a `json-parse-error`: syntax errors from the event parser, invalid UTF-8 in octets, backend errors. `json-error-cause` returns the original condition.
 
+**Error translation** (`json-protocol` 0.7.0, backends 0.7.0): backends translate only foreign conditions (the JSON library's own, `json-foreign-error`: reader, arithmetic, stream and encoding errors), with `handler-bind`, so the stack is not unwound: restarts offered where the original was signalled stay available to the caller's handlers. A `type-error` or other programming error inside a backend reaches the caller as itself. Backends use `(with-json-translation (json-parse-error :prefix "…" :types (lib:error)) …)` and `translate-json-error`; `source-text` reads a string, UTF-8 octet or stream source. Encoding a NaN or an infinity is a `json-encode-error` on both backends (`float-special`). `backend-encode` no longer takes `:false-nil`.
+
 ```lisp
 (json-protocol:decode text :max-string-length (* 16 1024 1024) :max-depth 64)
 (json-protocol:decode text :max-depth nil :max-number-length nil) ; no limits

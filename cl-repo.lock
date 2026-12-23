@@ -32,6 +32,9 @@
  (:system "float-features" :version "1.1.0" :index-digest
   "sha256:14c9694333c875adb1198a46c400f6f8f9a98ee3c7eed0bae3cdf4f7cf928ffb"
   :registry "https://ghcr.io")
+ (:system "global-vars" :version "1.0.0" :index-digest
+  "sha256:2ee2b7ba9d2cc298cb8d4556822c7aded9437e3ce080e1162f9da5c3a5ac0fd7"
+  :registry "https://ghcr.io")
  (:system "rove" :version "0.13.3" :index-digest
   "sha256:0091f1a087230a6e0b7f916c4a6305b4d601ed5ac44029f2b92a3eaed7a5b51e"
   :registry "https://ghcr.io")
@@ -40,6 +43,9 @@
   :registry "https://ghcr.io")
  (:system "trivial-features" :version "1.0.1" :index-digest
   "sha256:15c8878cf6a4bc3ec0caee8cd71928e27d2142c53850034c8195a0006e08f920"
+  :registry "https://ghcr.io")
+ (:system "trivial-garbage" :version "0.21.2" :index-digest
+  "sha256:2102aeefb7576aa2c30db2cacc83509cde10782ca7ff7aafad214d3d4b8b487a"
   :registry "https://ghcr.io")
  (:system "trivial-gray-streams" :version "2.1" :index-digest
   "sha256:3e24b9712a66f2325b95c553d2da0e975a3646751bb061076e1b3248e22a3534"
@@ -55,10 +61,10 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("json-backend-jzon.asd"
-   "sha256:964eff6882d8f28e2cfe64a56f7d7b8051d9b1b35355787a49e63a8d3317666f")
+   "sha256:c20a7cf77c2bf46a8411eca7c608d477e7e24e9c8075bb50e3b8bd8562777bcf")
   ("json-backend-yason.asd"
-   "sha256:d59b30c8267df3cde0e5518c72c11a46ee3e92d807ec1990e828dee37f7dd72f")
+   "sha256:c2542ce3340f5840b35f32fff0493a3451eb82fb8a9a62511caa24cc93fcf9f5")
   ("json-protocol.asd"
-   "sha256:cf005e7c0ee8e0029853db7abcdc1750cf6f2af197aad5590beb6199db0f391a")
+   "sha256:3fa9ab6dd4443a698ec53668115b20073f29ed59485d1148da6f2dee8eb2cd24")
   ("qlfile"
    "sha256:f05f4fc4600f7fe917243856c4fbe5d5225c40afa2a224bc4dc5b22959e2d109")))

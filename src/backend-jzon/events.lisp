@@ -14,11 +14,6 @@
    (owned-stream :initarg :owned-stream :initform nil :reader %owned-stream
                  :documentation "The file opened for a pathname source, closed with the parser (#55).")))
 
-(defun %parser-error (parser e)
-  "Signal the json-protocol condition for jzon condition E read by PARSER."
-  (%protocol-error e :max-string-length (%max-string-length parser)
-                     :max-depth (%max-depth parser)))
-
 (defun %event-depth-error (parser)
   (let ((limit (%max-depth parser)))
     (error 'json-parse-limit-error
@@ -44,8 +39,7 @@ through MAKE-SOURCE-LIMITS-STREAM, which checks the same as jzon reads (#55)."
          (values (checked file) file)))
       (string (values (scan source) nil))
       ((vector (unsigned-byte 8))
-       (values (scan (handler-case (encoding-protocol:decode source :encoding :utf-8)
-                       (error (e) (%protocol-error e))))
+       (values (scan (source-text source))
                nil)))))
 
 (defmethod serdes-protocol:backend-make-event-parser
@@ -75,11 +69,9 @@ defaults (1 MiB strings, depth 128) are never used (#25)."
 ;; jzon's token reader takes no depth limit: count containers here.
 (defmethod serdes-protocol:parse-next-event ((parser json-event-parser))
   (multiple-value-bind (event value)
-      (handler-case (com.inuoe.jzon:parse-next (%jzon-parser parser))
-        (json-error (e) (error e))
-        ;; jzon's own conditions, and the Lisp's (FLOATING-POINT-OVERFLOW
-        ;; for 1e400), are JSON-PARSE-ERRORs, as in DECODE.
-        (error (e) (%parser-error parser e)))
+      (%with-jzon-errors (:limit (values :max-string-length (%max-string-length parser)))
+        ;; jzon's token reader counts no depth: a jzon limit is a string limit.
+        (com.inuoe.jzon:parse-next (%jzon-parser parser)))
     (case event
       ((:begin-array :begin-object)
        (let ((limit (%max-depth parser)))
@@ -94,34 +86,34 @@ defaults (1 MiB strings, depth 128) are never used (#25)."
       (:object-key (values :object-key value))
       (otherwise (values event value)))))
 
-(defun %container-p (element)
-  (or (hash-table-p element)
-      (and (vectorp element) (not (stringp element)))))
-
-;; jzon counts an element's depth from 0: give it what the open containers
-;; leave. jzon needs a limit >= 1, so with no room left only a scalar passes.
 (defmethod serdes-protocol:parse-next-element ((parser json-event-parser) &key)
-  (let* ((limit (%max-depth parser))
-         (room (and limit (- limit (%depth parser))))
-         (element
-           (handler-case
-               (com.inuoe.jzon:parse-next-element (%jzon-parser parser)
-                                                  :max-depth (and room (max room 1))
-                                                  :eof-error-p nil
-                                                  :eof-value :eof)
-             (json-error (e) (error e))
-             (com.inuoe.jzon:json-parse-limit-error (e)
-               (if (and room (eq :max-depth (%limit-kind e)))
-                   (%event-depth-error parser)
-                   (%parser-error parser e)))
-             (error (e) (%parser-error parser e)))))
-    (cond ((eq element :eof)
-           ;; Inside a container, :eof means jzon read its closing bracket.
-           (when (plusp (%depth parser))
-             (decf (%depth parser))))
-          ((and room (< room 1) (%container-p element))
-           (%event-depth-error parser)))
-    (%from-jzon element)))
+  "The next value, built from PARSE-NEXT-EVENT: depth and limits are counted
+once, for both read APIs (#34). :EOF at the end of input, or when the read
+ends the open container."
+  ;; STACK: open containers, innermost first, as (:array . reversed elements)
+  ;; or (object . pending name).
+  (let ((stack nil))
+    (loop
+      (multiple-value-bind (event value) (serdes-protocol:parse-next-event parser)
+        (flet ((add (v)
+                 (let ((top (first stack)))
+                   (cond ((null top) (return v))
+                         ((eq (car top) :array) (push v (cdr top)))
+                         (t (setf (gethash (cdr top) (car top)) v))))))
+          (ecase event
+            ((nil) (return :eof))
+            (:value (add value))
+            (:begin-array (push (cons :array nil) stack))
+            (:begin-object (push (cons (make-hash-table :test #'equal) nil) stack))
+            (:object-key
+             (unless stack
+               (error 'json-parse-error :message "no JSON value at an object name"))
+             (setf (cdr (first stack)) value))
+            ((:end-array :end-object)
+             (let ((top (pop stack)))
+               (cond ((null top) (return :eof))
+                     ((eq (car top) :array) (add (coerce (nreverse (cdr top)) 'vector)))
+                     (t (add (car top))))))))))))
 
 ;; jzon closes the file it opened for a pathname; a caller's stream stays open.
 (defmethod serdes-protocol:close-event-parser ((parser json-event-parser))

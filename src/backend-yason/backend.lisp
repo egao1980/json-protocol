@@ -25,10 +25,19 @@ downcased (:foo-bar → \"foo-bar\")."
   (and (not (stringp value))
        (or (hash-table-p value) (consp value) (vectorp value))))
 
+(defmacro %yason (form)
+  "Run FORM, a call into yason. Yason signals plain errors for input it
+cannot handle; only those signalled inside FORM become JSON-ENCODE-ERRORs."
+  `(with-json-translation (json-encode-error :prefix "yason encode failed" :types (error))
+     ,form))
+
 (defun %scalar (value)
   "VALUE as yason encodes a JSON scalar: NIL → false, :NULL → null."
   (cond ((eq value :null) :null)
         ((null value) 'yason:false)
+        ((and (floatp value) (float-special value))
+         (error 'json-encode-error
+                :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
         (t value)))
 
 (defun %sorted-members (table)
@@ -66,12 +75,12 @@ first occurrence of a key wins; a hash-table in sorted key order (STRING<)."
                   (lambda (key v)
                     (if (%compound-p v)
                         (yason:with-object-element (key) (%emit-compound v))
-                        (yason:encode-object-element key (%scalar v))))))
+                        (%yason (yason:encode-object-element key (%scalar v)))))))
       (yason:with-array ()
         (map nil (lambda (x)
                    (if (%compound-p x)
                        (%emit-compound x)
-                       (yason:encode-array-element (%scalar x))))
+                       (%yason (yason:encode-array-element (%scalar x)))))
              value))))
 
 (defun %encode-value (value stream)
@@ -80,18 +89,14 @@ encoder, so alist order is kept and nested alists stay objects."
   (let ((yason:*symbol-key-encoder* #'yason:encode-symbol-as-lowercase))
     (if (%compound-p value)
         (yason:with-output (stream) (%emit-compound value))
-        (yason:encode (%scalar value) stream))))
+        (%yason (yason:encode (%scalar value) stream)))))
 
-(defmethod backend-encode ((backend yason-backend) value &key stream false-nil)
-  (declare (ignore false-nil))
-  (handler-case
-      (if stream
-          (progn (%encode-value value stream) (values))
-          (with-output-to-string (out)
-            (%encode-value value out)))
-    (error (e)
-      (error 'json-encode-error
-             :message (format nil "yason encode failed: ~a" e)))))
+(defmethod backend-encode ((backend yason-backend) value &key stream)
+  (with-json-translation (json-encode-error :prefix "yason encode failed")
+    (if stream
+        (progn (%encode-value value stream) (values))
+        (with-output-to-string (out)
+          (%encode-value value out)))))
 
 (defun %from-yason (value)
   (cond
@@ -141,11 +146,12 @@ encoder, so alist order is kept and nested alists stay objects."
   "Parse TEXT as one JSON value: yason stops after the first value, so only
 JSON whitespace may follow it (#35)."
   (with-input-from-string (in text)
-    (prog1 (yason:parse in
-                        :object-as (if pairs :alist :hash-table)
-                        :json-booleans-as-symbols pairs
-                        :json-arrays-as-vectors t
-                        :json-nulls-as-keyword t)
+    (prog1 (with-json-translation (json-parse-error :prefix "yason parse failed" :types (error))
+             (yason:parse in
+                          :object-as (if pairs :alist :hash-table)
+                          :json-booleans-as-symbols pairs
+                          :json-arrays-as-vectors t
+                          :json-nulls-as-keyword t))
       (loop for char = (read-char in nil nil)
             while char
             unless (%json-whitespace-p char)
@@ -156,29 +162,16 @@ JSON whitespace may follow it (#35)."
 (defmethod backend-decode ((backend yason-backend) source
                            &key max-string-length max-depth
                              (duplicate-keys *json-duplicate-keys*))
-  (let ((*read-default-float-format* 'double-float))
-    (handler-case
-        (let ((text (etypecase source
-                      (string source)
-                      ((vector (unsigned-byte 8))
-                       (encoding-protocol:decode source :encoding :utf-8))
-                      (stream
-                       (with-output-to-string (o)
-                         (loop for c = (read-char source nil nil)
-                               while c do (write-char c o)))))))
-          (if (eq duplicate-keys :backend)
-              (check-decode-limits (%from-yason (%parse-one-document text))
-                                   :max-string-length max-string-length
-                                   :max-depth max-depth)
-              (progn
-                ;; Direct callers can bypass DECODE's depth preflight. Yason
-                ;; recurses and a discarded member could hide excess depth.
-                (when max-depth
-                  (check-source-limits text :max-depth max-depth))
-                (%from-pairs (%parse-one-document text :pairs t)
-                             duplicate-keys max-string-length))))
-      (json-error (e) (error e))
-      (error (e)
-        (error 'json-parse-error
-               :cause e
-               :message (format nil "yason parse failed: ~a" e))))))
+  (let ((*read-default-float-format* 'double-float)
+        (text (source-text source)))
+    (if (eq duplicate-keys :backend)
+        (check-decode-limits (%from-yason (%parse-one-document text))
+                             :max-string-length max-string-length
+                             :max-depth max-depth)
+        (progn
+          ;; Direct callers can bypass DECODE's depth preflight. Yason
+          ;; recurses and a discarded member could hide excess depth.
+          (when max-depth
+            (check-source-limits text :max-depth max-depth))
+          (%from-pairs (%parse-one-document text :pairs t)
+                       duplicate-keys max-string-length)))))
