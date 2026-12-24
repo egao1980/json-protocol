@@ -24,9 +24,20 @@ Backends **0.3.1**: jzon event reads keep the depth limit across `parse-next-eve
 
 In 0.6.0, `decode`, `decode-octets` and `backend-decode` accept
 `:duplicate-keys`. Use `:first` to keep the first value, `:last` to
-keep the last or `:error` to signal `json-parse-error` with the offending
-name in `json-error-message`. For example, use
+keep the last or `:error` to signal `json-duplicate-name-error` (a
+`json-parse-error`; 0.13.0). Read the name with
+`json-duplicate-name-error-name`, not from the message text. Restart
+`continue` keeps the first value, `use-value` stores the value given.
+For example, use
 `(stack-json:decode text :duplicate-keys :error)` to require unique names.
+Backends store members through `store-member`.
+
+**Encode errors** (0.13.0): a value outside the mapping signals
+`json-unsupported-value-error` (`json-error-datum`) with a `use-value`
+restart, on yason and in Python style (jzon: #83). A bad or colliding
+object key signals `json-key-error` (`json-error-datum`,
+`json-key-error-collision-p`). `json-error-message` falls back to the
+condition's report.
 
 The keyword defaults to `*json-duplicate-keys*`. Its initial value,
 `:backend`, preserves the existing behavior. Jzon keeps the last value

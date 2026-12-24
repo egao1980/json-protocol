@@ -9,6 +9,13 @@
   (prog1 (setf *json-backend* (make-yason-backend))
     (install-serdes-json-hooks)))
 
+(defun %resolve (value)
+  "VALUE, or for one outside the mapping what restart USE-VALUE of
+UNSUPPORTED-VALUE gives in its place."
+  (loop until (json-kind value)
+        do (setf value (unsupported-value value)))
+  value)
+
 (defun %compound-p (value)
   (member (json-kind value) '(:object :array)))
 
@@ -41,32 +48,33 @@ outside the mapping signals JSON-ENCODE-ERROR."
        (error 'json-encode-error
               :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
      value)
-    ((nil)
-     (error 'json-encode-error
-            :message (format nil "cannot encode ~s as JSON" value)))))
+    ((nil) (%scalar (%resolve value)))))
 
 (defun %emit-compound (value)
   "Write compound VALUE in the current yason:with-output context."
   (if (eq (json-kind value) :object)
       (yason:with-object ()
-        (do-json-members (key v value)
-          (if (%compound-p v)
-              (yason:with-object-element ((%raw-string key)) (%emit-compound v))
-              (%yason (yason:encode-object-element (%raw-string key) (%scalar v))))))
+        (do-json-members (key raw value)
+          (let ((v (%resolve raw)))
+            (if (%compound-p v)
+                (yason:with-object-element ((%raw-string key)) (%emit-compound v))
+                (%yason (yason:encode-object-element (%raw-string key) (%scalar v)))))))
       (yason:with-array ()
-        (map nil (lambda (x)
-                   (if (%compound-p x)
-                       (%emit-compound x)
-                       (%yason (yason:encode-array-element (%scalar x)))))
+        (map nil (lambda (raw)
+                   (let ((x (%resolve raw)))
+                     (if (%compound-p x)
+                         (%emit-compound x)
+                         (%yason (yason:encode-array-element (%scalar x))))))
              value))))
 
 (defun %encode-value (value stream)
   "Encode VALUE to STREAM. Objects and arrays go through yason's streaming
 encoder, so alist order is kept and nested alists stay objects."
   (let ((yason:*symbol-key-encoder* #'yason:encode-symbol-as-lowercase))
-    (if (%compound-p value)
-        (yason:with-output (stream) (%emit-compound value))
-        (%yason (yason:encode (%scalar value) stream)))))
+    (let ((value (%resolve value)))
+      (if (%compound-p value)
+          (yason:with-output (stream) (%emit-compound value))
+          (%yason (yason:encode (%scalar value) stream))))))
 
 (defmethod backend-encode ((backend yason-backend) value &key stream)
   (with-json-translation (json-encode-error :prefix "yason encode failed")
@@ -107,14 +115,7 @@ encoder, so alist order is kept and nested alists stay objects."
                    ((listp v)
                     (let ((object (make-hash-table :test #'equal)))
                       (loop for (key . raw) in v
-                            for name = (checked key)
-                            for child = (convert raw)
-                            for present = (nth-value 1 (gethash name object))
-                            do (when (and present (eq policy :error))
-                                 (error 'json-parse-error
-                                        :message (format nil "Duplicate JSON name ~A" name)))
-                               (unless (and present (eq policy :first))
-                                 (setf (gethash name object) child)))
+                            do (store-member object (checked key) (convert raw) policy))
                       object))
                    (t v))))
     (convert value)))

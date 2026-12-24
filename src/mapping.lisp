@@ -45,9 +45,7 @@ keys of a dict). Any other key signals JSON-ENCODE-ERROR."
     (string key)
     (symbol (string-downcase (symbol-name key)))
     (integer (format nil "~D" key))
-    (t (error 'json-encode-error
-              :message (format nil "object key ~s is not a string, symbol or integer"
-                               key)))))
+    (t (error 'json-key-error :datum key))))
 
 (defun code-point< (a b)
   "STRING< by code point, as Python sorts str and JSON objects sort their
@@ -77,9 +75,7 @@ JSON-ENCODE-ERROR."
         (setf members (sort members #'code-point< :key #'car))
         (loop for (a b) on members
               when (and b (string= (car a) (car b)))
-                do (error 'json-encode-error
-                          :message (format nil "hash-table keys collide on member ~s"
-                                           (car a))))
+                do (error 'json-key-error :datum (car a) :collision t))
         members)
       (let ((seen (make-hash-table :test #'equal))
             (members '()))

@@ -188,16 +188,6 @@ JSON-ENCODE-ERROR with a USE-VALUE restart to write another value instead."
                           (when more (write-string item-separator stream)))
                  (newline level))
                (write-char close stream))
-             (unsupported (v)
-               (restart-case
-                   (error 'json-encode-error
-                          :message (format nil "cannot encode ~s as JSON" v))
-                 (use-value (replacement)
-                   :report "Write another value in its place."
-                   :interactive (lambda ()
-                                  (format *query-io* "~&Value to write: ")
-                                  (list (eval (read *query-io*))))
-                   replacement)))
              (emit (v level)
                (ecase (json-kind v)
                  (:null (write-string "null" stream))
@@ -217,6 +207,6 @@ JSON-ENCODE-ERROR with a USE-VALUE restart to write another value instead."
                  (:array
                   (container #\[ #\] (coerce v 'list) level
                              (lambda (x) (emit x (1+ level)))))
-                 ((nil) (emit (unsupported v) level)))))
+                 ((nil) (emit (unsupported-value v) level)))))
       (emit value 0)
       (values))))

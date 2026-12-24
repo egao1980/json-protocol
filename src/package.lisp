@@ -45,6 +45,15 @@
            #:json-kind
            #:json-member-name
            #:json-members
-           #:do-json-members))
+           #:do-json-members
+           #:json-duplicate-name-error
+           #:json-duplicate-name-error-name
+           #:json-datum-error
+           #:json-error-datum
+           #:json-unsupported-value-error
+           #:json-key-error
+           #:json-key-error-collision-p
+           #:unsupported-value
+           #:store-member))
 
 (in-package #:json-protocol)

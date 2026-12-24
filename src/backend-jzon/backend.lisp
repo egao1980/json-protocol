@@ -139,14 +139,8 @@ string length."
     (flet ((attach (value)
              (cond ((null stack) (setf root value))
                    ((stringp (first stack))
-                    (let* ((name (pop stack))
-                           (object (first stack))
-                           (present (nth-value 1 (gethash name object))))
-                      (when (and present (eq policy :error))
-                        (error 'json-parse-error
-                               :message (format nil "Duplicate JSON name ~A" name)))
-                      (unless (and present (eq policy :first))
-                        (setf (gethash name object) value))))
+                    (let ((name (pop stack)))
+                      (store-member (first stack) name value policy)))
                    (t (push value (first stack))))))
       (%with-jzon-errors (:limit (values :max-string-length max-string-length))
         (com.inuoe.jzon:with-parser
