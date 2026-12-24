@@ -334,6 +334,31 @@ implementation decides iteration order."
       (setf (gethash 1.5 table) 1)
       (ok (eql 1.5 (json-error-datum (handler-case (encode table) (json-key-error (e) e))))))))
 
+(deftest-parametrize one-decode-path-every-policy
+    ((policy) :ids ("first" "last" "error" "backend") (:first) (:last) (:error) (:backend))
+  ;; #66: every policy decodes through one path; without repeated names they
+  ;; all agree, and both backends agree with each other.
+  (dolist (text '("{\"a\":[1,2.5,\"x\",null,true,false,{}],\"b\":{\"c\":{\"d\":[]}}}"
+                  "[{\"k\":\"\\u00e9\\ud83d\\ude00\"},[[[]]],-0.5e-3,12345678901234567890]"
+                  "\"s\"" "null" "{}" "[]"))
+    (let ((jzon (with-backend (:jzon) (decode text :duplicate-keys policy)))
+          (yason (with-backend (:yason) (decode text :duplicate-keys policy)))
+          (reference (with-backend (:jzon) (decode text :duplicate-keys :last))))
+      (ok (equalp jzon yason) (format nil "~a: jzon = yason" text))
+      (ok (equalp reference jzon) (format nil "~a: same as :last" text))))
+  (let ((text "{\"a\":1,\"b\":{\"a\":2,\"a\":3},\"a\":4}"))
+    (flet ((run (backend)
+             (with-backend (backend)
+               (handler-case (let ((v (decode text :duplicate-keys policy)))
+                               (list (gethash "a" v) (gethash "a" (gethash "b" v))))
+                 (json-duplicate-name-error () :error)))))
+      (ok (equal (ecase policy
+                   (:first '(1 2)) ((:last) '(4 3)) (:error :error) (:backend '(4 3)))
+                 (run :jzon)))
+      (ok (equal (ecase policy
+                   (:first '(1 2)) ((:last) '(4 3)) ((:error :backend) :error))
+                 (run :yason))))))
+
 (deftest unsupported-value-restart
   ;; #67: USE-VALUE replaces an unsupported value on yason and in Python
   ;; style; jzon still writes such values itself (#83).

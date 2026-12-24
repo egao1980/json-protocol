@@ -53,34 +53,6 @@ intermediate hash-table. A value outside the mapping goes to jzon as is."
          (error 'json-parse-error :message "JSON number outside the floating-point range"))
         (t value)))
 
-(defun %from-jzon (value)
-  "Copy jzon's VALUE with CL:NULL mapped to :null. Iterative: depth costs no
-stack, so jzon's own cap (65535) is safe here (#52)."
-  (flet ((container-p (v)
-           (or (hash-table-p v) (and (vectorp v) (not (stringp v)))))
-         (shell (v)
-           (if (hash-table-p v)
-               (make-hash-table :test #'equal :size (hash-table-count v))
-               (make-array (length v)))))
-    (if (not (container-p value))
-        (%jzon-scalar value)
-        (let* ((root (shell value))
-               (work (list (cons value root))))
-          (loop while work do
-            (destructuring-bind (from . to) (pop work)
-              (flet ((convert (v)
-                       (if (container-p v)
-                           (let ((copy (shell v)))
-                             (push (cons v copy) work)
-                             copy)
-                           (%jzon-scalar v))))
-                (if (hash-table-p from)
-                    (maphash (lambda (k v) (setf (gethash k to) (convert v))) from)
-                    (loop for v across from
-                          for i from 0
-                          do (setf (svref to i) (convert v)))))))
-          root))))
-
 (defmethod backend-encode ((backend jzon-backend) value &key stream)
   (with-json-translation (json-encode-error :prefix "jzon encode failed"
                                             :types (com.inuoe.jzon:json-error))
@@ -95,13 +67,6 @@ default is 1 MiB, so NIL must be passed explicitly (#25)."
   (cond ((null n) nil)
         ((< n 1) 1) ; jzon needs >= 1; a limit of 0 is checked after parsing
         (t (min n (1- array-dimension-limit)))))
-
-(defun %jzon-max-depth (n)
-  "jzon :max-depth for protocol limit N. jzon's default is 128; NIL gives its
-cap, 65535."
-  (cond ((null n) nil)
-        ((< n 1) 1)
-        (t (min n #xFFFF))))
 
 (defmacro %with-jzon-errors ((&key (limit '(values :max-string-length nil))) &body body)
   "Run BODY, jzon's conditions and foreign errors translated to
@@ -118,17 +83,6 @@ signalled and returns the limit's kind and value."
                                                   :prefix "jzon parse failed"
                                                   :limit ,kind :value ,value)))))
          ,@body))))
-
-(defun %native-limit (text max-string-length max-depth)
-  "The limit jzon:parse of TEXT tripped, as kind and value: depth when no
-string limit was given or TEXT nests past MAX-DEPTH (NIL: jzon's cap), else
-string length."
-  (let ((depth (or (%jzon-max-depth max-depth) #xFFFF)))
-    (if (or (null max-string-length)
-            (handler-case (progn (check-source-limits text :max-depth depth) nil)
-              (json-parse-limit-error () t)))
-        (values :max-depth depth)
-        (values :max-string-length max-string-length))))
 
 (defun %parse-members (text policy max-string-length max-depth)
   "Build one value from Jzon events, before a hash table collapses repeated names."
@@ -165,19 +119,11 @@ string length."
 (defmethod backend-decode ((backend jzon-backend) source
                            &key max-string-length max-depth
                              (duplicate-keys *json-duplicate-keys*))
-  (let ((*read-default-float-format* 'double-float)
-        (text (source-text source)))
-    ;; Native parsing keeps the last value. At string limit zero it
-    ;; could overwrite a one-character string before we check it.
-    (if (or (member duplicate-keys '(:first :error))
-            (eql max-string-length 0) (eql max-depth 0))
-        (%parse-members text duplicate-keys max-string-length max-depth)
-        (%with-jzon-errors (:limit (%native-limit text max-string-length max-depth))
-          (%from-jzon
-           (com.inuoe.jzon:parse
-            text
-            :max-string-length (%jzon-max-string-length max-string-length)
-            :max-depth (%jzon-max-depth max-depth)))))))
+  "One path for every policy: values are built from jzon's events, and
+repeated names go through STORE-MEMBER. :BACKEND keeps the last value, as
+jzon:parse does."
+  (let ((*read-default-float-format* 'double-float))
+    (%parse-members (source-text source) duplicate-keys max-string-length max-depth)))
 
 ;; The stack default: loading selects jzon only when no backend is selected,
 ;; so load order never replaces a caller's choice (#64).

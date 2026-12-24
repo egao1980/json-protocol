@@ -83,23 +83,6 @@ encoder, so alist order is kept and nested alists stay objects."
         (with-output-to-string (out)
           (%encode-value value out)))))
 
-(defun %from-yason (value)
-  (cond
-    ((eq value :null) :null)
-    ((eq value 'null) :null)
-    ((null value) nil) ; JSON false — before LISTP (NIL is a list)
-    ((stringp value) value) ; before vectorp — strings are vectors
-    ((hash-table-p value)
-     (let ((out (make-hash-table :test #'equal)))
-       (maphash (lambda (k v) (setf (gethash k out) (%from-yason v))) value)
-       out))
-    ((vectorp value)
-     (map 'vector #'%from-yason value))
-    ((consp value)
-     ;; yason may return lists for arrays depending on options
-     (map 'vector #'%from-yason value))
-    (t value)))
-
 (defun %json-whitespace-p (char)
   (member char '(#\Space #\Tab #\Linefeed #\Return)))
 
@@ -120,14 +103,14 @@ encoder, so alist order is kept and nested alists stay objects."
                    (t v))))
     (convert value)))
 
-(defun %parse-one-document (text &key pairs)
+(defun %parse-one-document (text)
   "Parse TEXT as one JSON value: yason stops after the first value, so only
 JSON whitespace may follow it (#35)."
   (with-input-from-string (in text)
     (prog1 (with-json-translation (json-parse-error :prefix "yason parse failed" :types (error))
              (yason:parse in
-                          :object-as (if pairs :alist :hash-table)
-                          :json-booleans-as-symbols pairs
+                          :object-as :alist
+                          :json-booleans-as-symbols t
                           :json-arrays-as-vectors t
                           :json-nulls-as-keyword t))
       (loop for char = (read-char in nil nil)
@@ -140,16 +123,15 @@ JSON whitespace may follow it (#35)."
 (defmethod backend-decode ((backend yason-backend) source
                            &key max-string-length max-depth
                              (duplicate-keys *json-duplicate-keys*))
+  "One path for every policy: yason parses to alists, which keep every
+member, and repeated names go through STORE-MEMBER. :BACKEND is yason's own
+rule, which rejects a repeated name (:ERROR)."
   (let ((*read-default-float-format* 'double-float)
         (text (source-text source)))
-    (if (eq duplicate-keys :backend)
-        (check-decode-limits (%from-yason (%parse-one-document text))
-                             :max-string-length max-string-length
-                             :max-depth max-depth)
-        (progn
-          ;; Direct callers can bypass DECODE's depth preflight. Yason
-          ;; recurses and a discarded member could hide excess depth.
-          (when max-depth
-            (check-source-limits text :max-depth max-depth))
-          (%from-pairs (%parse-one-document text :pairs t)
-                       duplicate-keys max-string-length)))))
+    ;; Direct callers can bypass DECODE's depth preflight. Yason recurses
+    ;; and a discarded member could hide excess depth.
+    (when max-depth
+      (check-source-limits text :max-depth max-depth))
+    (%from-pairs (%parse-one-document text)
+                 (if (eq duplicate-keys :backend) :error duplicate-keys)
+                 max-string-length)))
