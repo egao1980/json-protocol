@@ -236,7 +236,7 @@ implementation decides iteration order."
 
 (deftest writers-agree-on-the-mapping
   ;; #68: jzon, yason and Python style write the mapping the same way.
-  ;; Values outside it still differ on jzon (#83).
+  ;; Values outside it: mapping-test.lisp (#83).
   (flet ((outcome (thunk)
            (handler-case (funcall thunk)
              (json-encode-error () :encode-error))))
@@ -359,21 +359,23 @@ implementation decides iteration order."
                    (:first '(1 2)) ((:last) '(4 3)) ((:error :backend) :error))
                  (run :yason))))))
 
-(deftest unsupported-value-restart
-  ;; #67: USE-VALUE replaces an unsupported value on yason and in Python
-  ;; style; jzon still writes such values itself (#83).
+(deftest-parametrize unsupported-value-restart
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  ;; #67, #83: USE-VALUE replaces a value with no mapping on every backend
+  ;; and in Python style.
   (flet ((replacing (thunk)
            (handler-bind ((json-unsupported-value-error
                             (lambda (c)
                               (invoke-restart 'use-value
                                               (format nil "~(~a~)" (json-error-datum c))))))
              (funcall thunk))))
-    (ok (string= "[1,\"foo\",{\"k\":\"bar\"}]"
-                 (with-backend (:yason) (replacing (lambda () (encode (list 1 :foo '(("k" . bar)))))))))
-    (ok (string= "\"foo\"" (with-backend (:yason) (replacing (lambda () (encode :foo))))))
-    (ok (string= "[1, \"foo\"]" (replacing (lambda () (encode (list 1 :foo) :style :python)))))
-    (ok (equal :foo (json-error-datum (handler-case (encode :foo :style :python)
-                                        (json-unsupported-value-error (e) e)))))))
+    (ok (string= "[1,\"#c(1 2)\",{\"k\":\"#c(0 1)\"}]"
+                 (with-backend (backend)
+                   (replacing (lambda () (encode (list 1 #c(1 2) '(("k" . #c(0 1))))))))))
+    (ok (string= "\"#c(1 2)\"" (with-backend (backend) (replacing (lambda () (encode #c(1 2)))))))
+    (ok (string= "[1, \"#c(1 2)\"]" (replacing (lambda () (encode (list 1 #c(1 2)) :style :python)))))
+    (ok (equal #c(1 2) (json-error-datum (handler-case (encode #c(1 2) :style :python)
+                                           (json-unsupported-value-error (e) e)))))))
 
 (deftest-parametrize duplicate-names-are-local-and-decoded
     ((backend) :ids ("jzon" "yason") (:jzon) (:yason))

@@ -35,6 +35,7 @@
                (:file "jzon-test")
                (:file "yason-test")
                (:file "conformance-test")
+               (:file "mapping-test")
                (:static-file "python-surrogates.sexp")
                (:static-file "python-lone-surrogates.sexp")
                (:file "surrogate-test")

@@ -101,14 +101,14 @@
   (let ((ht (make-hash-table :test #'equal)))
     (setf (gethash "a" ht) 1 (gethash :a ht) 2)
     (ok (signals (encode ht :style :python) 'json-encode-error)))
-  (ok (signals (encode (make-instance 'standard-object) :style :python)
+  (ok (signals (encode #c(1 2) :style :python)
                'json-encode-error))
   (ok (string= "[1, null]"
                (handler-bind ((json-encode-error
                                 (lambda (c)
                                   (declare (ignore c))
                                   (use-value :null))))
-                 (encode (vector 1 (make-instance 'standard-object))
+                 (encode (vector 1 #c(1 2))
                          :style :python))))
   (ok (signals (encode #(1) :style :bogus) 'type-error))
   #+sbcl
