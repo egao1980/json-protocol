@@ -111,81 +111,10 @@ has no limits of its own."
   (error 'json-parse-error
          :message (format nil "number exponent beyond ~d" +max-exponent+)))
 
-(defmacro %scan-source (text type max-depth max-number-length)
-  "Body of CHECK-SOURCE-LIMITS for TEXT declared as TYPE."
-  `(let ((text ,text)
-         (n (length ,text))
-         (i 0)
-         (depth 0))
-     (declare (type ,type text)
-              (type fixnum n i depth)
-              (optimize speed))
-     (loop while (< i n) do
-       (let ((c (char text i)))
-         (cond
-           ((char= c #\")
-            ;; Skip the string, escapes included; the parser checks it.
-            (incf i)
-            (loop while (< i n) do
-              (let ((d (char text i)))
-                (incf i)
-                (cond ((char= d #\\) (incf i))
-                      ((char= d #\") (return))))))
-           ((or (char= c #\[) (char= c #\{))
-            (incf depth)
-            (when (and ,max-depth (> depth (the fixnum ,max-depth)))
-              (%limit-error :max-depth ,max-depth))
-            (incf i))
-           ((or (char= c #\]) (char= c #\}))
-            (when (plusp depth) (decf depth))
-            (incf i))
-           ((or (char= c #\-) (char<= #\0 c #\9))
-            (let ((start i) (in-exponent nil) (exponent 0))
-              (declare (type fixnum start exponent))
-              (loop while (< i n) do
-                (let ((d (char text i)))
-                  (cond ((char<= #\0 d #\9)
-                         (when (and in-exponent (<= exponent +max-exponent+))
-                           (setf exponent (+ (* exponent 10)
-                                             (- (char-code d) (char-code #\0))))))
-                        ((or (char= d #\e) (char= d #\E)) (setf in-exponent t))
-                        ((or (char= d #\+) (char= d #\-) (char= d #\.)))
-                        (t (return)))
-                  (incf i)))
-              (when (and ,max-number-length
-                         (> (- i start) (the fixnum ,max-number-length)))
-                (%number-limit-error ,max-number-length))
-              (when (> exponent +max-exponent+)
-                (%exponent-error))))
-           (t (incf i)))))))
-
-(defun check-source-limits (text &key max-depth max-number-length)
-  "Scan JSON TEXT before it is parsed, in one pass and without recursion.
-Signal JSON-PARSE-LIMIT-ERROR when arrays/objects nest deeper than MAX-DEPTH
-or a number token is longer than MAX-NUMBER-LENGTH characters (NIL: no
-limit), and JSON-PARSE-ERROR for a number whose exponent is beyond
-+MAX-EXPONENT+ in magnitude. Strings are skipped; other malformed text is
-left to the parser. Returns TEXT."
-  (check-type text string)
-  (check-type max-depth (or null (integer 0)))
-  (check-type max-number-length (or null (integer 0)))
-  (let ((max-depth (and max-depth (min max-depth most-positive-fixnum)))
-        (max-number-length (and max-number-length
-                                (min max-number-length most-positive-fixnum))))
-    (etypecase text
-      ((simple-array character (*))
-       (%scan-source text (simple-array character (*)) max-depth max-number-length))
-      (simple-base-string
-       (%scan-source text simple-base-string max-depth max-number-length))
-      (string
-       (%scan-source text string max-depth max-number-length))))
-  text)
-
-;;; #55: the same checks on a stream, as the parser reads it.
-
 (defstruct (%source-scan (:conc-name %scan-))
-  "State of CHECK-SOURCE-LIMITS over one stream, one character or octet at a
-time. Only ASCII matters: UTF-8 octets of other characters are never ASCII."
+  "State of the one source scanner over a string (CHECK-SOURCE-LIMITS) or a
+stream (MAKE-SOURCE-LIMITS-STREAM), one character or octet at a time. Only
+ASCII matters: UTF-8 octets of other characters are never ASCII."
   (max-depth nil :type (or null fixnum))
   (max-number-length nil :type (or null fixnum))
   (depth 0 :type fixnum)
@@ -195,6 +124,8 @@ time. Only ASCII matters: UTF-8 octets of other characters are never ASCII."
   (in-exponent nil :type boolean)
   (number-length 0 :type fixnum)
   (exponent 0 :type fixnum))
+
+(declaim (inline %scan-code))
 
 (defun %scan-code (scan code)
   "Feed one character code or octet CODE to SCAN; signal as
@@ -238,6 +169,38 @@ CHECK-SOURCE-LIMITS does as soon as a limit is passed."
        (let ((limit (%scan-max-number-length scan)))
          (when (and limit (> 1 limit))
            (%number-limit-error limit)))))))
+
+(defun %new-source-scan (max-depth max-number-length)
+  "A fresh %SOURCE-SCAN for the limits as the callers take them (NIL: none)."
+  (check-type max-depth (or null (integer 0)))
+  (check-type max-number-length (or null (integer 0)))
+  (make-%source-scan
+   :max-depth (and max-depth (min max-depth most-positive-fixnum))
+   :max-number-length (and max-number-length
+                           (min max-number-length most-positive-fixnum))))
+
+(defun check-source-limits (text &key max-depth max-number-length)
+  "Scan JSON TEXT before it is parsed, in one pass and without recursion.
+Signal JSON-PARSE-LIMIT-ERROR when arrays/objects nest deeper than MAX-DEPTH
+or a number token is longer than MAX-NUMBER-LENGTH characters (NIL: no
+limit), and JSON-PARSE-ERROR for a number whose exponent is beyond
++MAX-EXPONENT+ in magnitude. Strings are skipped; other malformed text is
+left to the parser. The same scanner checks streams
+(MAKE-SOURCE-LIMITS-STREAM). Returns TEXT."
+  (check-type text string)
+  (let ((scan (%new-source-scan max-depth max-number-length)))
+    (macrolet ((scan-as (type)
+                 `(let ((text text))
+                    (declare (type ,type text) (optimize speed))
+                    (loop for c across text
+                          do (%scan-code scan (char-code c))))))
+      (etypecase text
+        ((simple-array character (*)) (scan-as (simple-array character (*))))
+        (simple-base-string (scan-as simple-base-string))
+        (string (scan-as string)))))
+  text)
+
+;;; #55: the same checks on a stream, as the parser reads it.
 
 (defclass %limits-stream ()
   ((source :initarg :source :reader %limits-source)
@@ -291,12 +254,7 @@ limit, before a parser sees the rest of the token. Nothing is read ahead or
 kept. For parsers that read a stream incrementally. Closing it leaves STREAM
 open."
   (check-type stream stream)
-  (check-type max-depth (or null (integer 0)))
-  (check-type max-number-length (or null (integer 0)))
-  (let ((scan (make-%source-scan
-               :max-depth (and max-depth (min max-depth most-positive-fixnum))
-               :max-number-length (and max-number-length
-                                       (min max-number-length most-positive-fixnum)))))
+  (let ((scan (%new-source-scan max-depth max-number-length)))
     (make-instance (if (subtypep (stream-element-type stream) 'character)
                        '%limits-character-stream
                        '%limits-binary-stream)
