@@ -287,46 +287,50 @@ UTF-8 and stream errors signal JSON-PARSE-ERROR."
 (defun false-p (object)
   (and (null object) (not (eq object :null))))
 
-(defun encode (value &key stream (false-nil nil) (style :compact)
-                       (indent nil indent-p)
-                       (item-separator nil item-separator-p)
-                       (key-separator nil key-separator-p)
-                       (ensure-ascii t ensure-ascii-p)
-                       (sort-keys nil sort-keys-p)
-                       (allow-nan t allow-nan-p))
-  "Encode VALUE. Returns a string unless STREAM is given.
+(defparameter *python-options*
+  '(:indent :item-separator :key-separator :ensure-ascii :sort-keys :allow-nan)
+  "ENCODE options that belong to WRITE-PYTHON-JSON and select :STYLE :PYTHON.")
+
+(defun encode (value &rest options
+               &key stream style indent item-separator key-separator
+                 ensure-ascii sort-keys allow-nan)
+  "Encode VALUE. Returns a string, or writes to STREAM and returns no values.
 Encoding is deterministic on every backend and implementation: an alist
 encodes as an object in alist order (first occurrence of a duplicate key
 wins), nested alists included; a hash-table encodes in code point order of
 its keys (CODE-POINT<), never MAPHASH order.
 
-STYLE :COMPACT (the default) writes compact output via *JSON-BACKEND*.
-STYLE :PYTHON uses WRITE-PYTHON-JSON on every backend. Lone surrogates
-are escaped even with ENSURE-ASCII NIL. The options take
-json.dumps's defaults and any of them selects :PYTHON: INDENT,
+STYLE :COMPACT writes compact output via *JSON-BACKEND*. STYLE :PYTHON uses
+WRITE-PYTHON-JSON on every backend. Lone surrogates are escaped even with
+ENSURE-ASCII NIL. The Python options take json.dumps's defaults: INDENT,
 ITEM-SEPARATOR / KEY-SEPARATOR (\", \" and \": \"; \",\" with INDENT),
-ENSURE-ASCII (T), SORT-KEYS (NIL), ALLOW-NAN (T). transformers' tojson is
-(encode x :style :python :ensure-ascii nil :indent indent)."
-  (declare (ignore false-nil))
-  (check-type style (member :compact :python))
-  (if (or (eq style :python) indent-p item-separator-p key-separator-p
-          ensure-ascii-p sort-keys-p allow-nan-p)
-      (flet ((run (s)
-               (write-python-json value s
-                                  :indent indent
-                                  :item-separator item-separator
-                                  :key-separator key-separator
-                                  :ensure-ascii ensure-ascii
-                                  :sort-keys sort-keys
-                                  :allow-nan allow-nan)))
-        (if stream
-            (progn (run stream) (values))
-            (with-output-to-string (s) (run s))))
-      (progn
-        (unless *json-backend*
-          (error 'json-encode-error
-                 :message "*json-backend* is unbound — load json-backend-jzon"))
-        (backend-encode *json-backend* value :stream stream))))
+ENSURE-ASCII (T), SORT-KEYS (NIL), ALLOW-NAN (T). With no STYLE, any of them
+selects :PYTHON and none gives :COMPACT; with STYLE :COMPACT one of them
+signals JSON-ENCODE-ERROR. transformers' tojson is
+(encode x :ensure-ascii nil :indent indent)."
+  (declare (ignore indent item-separator key-separator ensure-ascii sort-keys
+                   allow-nan))
+  (check-type style (member nil :compact :python))
+  (let ((python (loop for (key) on options by #'cddr
+                      when (member key *python-options*) collect key)))
+    (when (and python (eq style :compact))
+      (error 'json-encode-error
+             :message (format nil "~s is a :style :python option, not :compact"
+                              (first python))))
+    (flet ((run (s)
+             (if (or python (eq style :python))
+                 (apply #'write-python-json value s
+                        (loop for (key option) on options by #'cddr
+                              unless (member key '(:stream :style))
+                                collect key and collect option))
+                 (progn
+                   (unless *json-backend*
+                     (error 'json-encode-error
+                            :message "*json-backend* is unbound — load json-backend-jzon"))
+                   (backend-encode *json-backend* value :stream s)))))
+      (if stream
+          (progn (run stream) (values))
+          (with-output-to-string (s) (run s))))))
 
 (defun decode (source &key (max-string-length *json-max-string-length*)
                         (max-depth *json-max-depth*)
@@ -356,10 +360,10 @@ Names are case sensitive and compared after decoding escapes."
                     :max-string-length max-string-length :max-depth max-depth)))
 
 (defun encode-to-octets (value &rest options
-                         &key false-nil style indent item-separator key-separator
+                         &key style indent item-separator key-separator
                            ensure-ascii sort-keys allow-nan)
   "UTF-8 octets of (ENCODE VALUE ...), taking ENCODE's options but STREAM."
-  (declare (ignore false-nil style indent item-separator key-separator
+  (declare (ignore style indent item-separator key-separator
                    ensure-ascii sort-keys allow-nan))
   (encoding-protocol:encode (apply #'encode value options) :encoding :utf-8))
 
