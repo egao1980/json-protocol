@@ -58,6 +58,7 @@
            #:json-circular-value-error
            #:json-value
            #:call-with-json-value
-           #:with-json-value))
+           #:with-json-value
+           #:json-complex-value))
 
 (in-package #:json-protocol)

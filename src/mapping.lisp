@@ -116,13 +116,31 @@ a default below. Default methods (jzon's output):
   CLOSER-MOP:CLASS-SLOTS order, named like jzon: the slot name downcased
   unless it has a lower-case letter. A slot holding NIL writes false when
   its type is BOOLEAN, [] when LIST, else null. No bound slots: {}.
-- anything else (complex numbers, dotted lists, functions, ...) signals
+- complex numbers -> JSON-COMPLEX-VALUE, which has no default method.
+- anything else (dotted lists, functions, ...) signals
   JSON-UNSUPPORTED-VALUE-ERROR via UNSUPPORTED-VALUE; restart USE-VALUE
   gives the value to write instead.
 A method that returns OBJECT itself maps it to nothing (the same error)."))
 
 (defmethod json-value (object)
   (unsupported-value object))
+
+(defgeneric json-complex-value (number)
+  (:documentation "The value to write in place of complex NUMBER; JSON-VALUE
+calls it for every complex number. There is no default method: JSON has no
+form for a complex number, so you choose one by defining a method, e.g.
+
+  (defmethod json-complex-value ((n complex))
+    (vector (realpart n) (imagpart n)))      ; #c(1 2) -> [1,2]
+
+With no applicable method it signals JSON-UNSUPPORTED-VALUE-ERROR (restart
+USE-VALUE), the same on every writer."))
+
+(defmethod no-applicable-method ((function (eql #'json-complex-value)) &rest arguments)
+  (unsupported-value (first arguments)))
+
+(defmethod json-value ((object complex))
+  (json-complex-value object))
 
 (defmethod json-value ((object symbol))
   (if (eq object 'null) :null (symbol-name object)))

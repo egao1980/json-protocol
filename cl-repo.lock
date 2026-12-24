@@ -131,6 +131,6 @@
   ("json-backend-yason.asd"
    "sha256:5a1fb964fc0d8947aa00aa9bb711d2f631b87f1fdb36b5862c153735feb2b80c")
   ("json-protocol.asd"
-   "sha256:383191131b60b3c618d25b1df19dc6d1a82abb775a409017454e45689abcdb16")
+   "sha256:adb11d21ded35446b4dcbe591ccb1cf75f497348b42f4faee1a02f18fac3ab51")
   ("qlfile"
    "sha256:f05f4fc4600f7fe917243856c4fbe5d5225c40afa2a224bc4dc5b22959e2d109")))
