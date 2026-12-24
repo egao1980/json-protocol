@@ -40,6 +40,7 @@
            #:with-json-translation
            #:source-text
            #:float-special
-           #:code-point<))
+           #:code-point<
+           #:write-json-string))
 
 (in-package #:json-protocol)

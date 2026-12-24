@@ -31,6 +31,16 @@ cannot handle; only those signalled inside FORM become JSON-ENCODE-ERRORs."
   `(with-json-translation (json-encode-error :prefix "yason encode failed" :types (error))
      ,form))
 
+(defstruct (%json-text (:constructor %raw-string (string)))
+  "A string yason encodes through WRITE-JSON-STRING, so text is the same
+bytes as on every backend: yason itself escapes characters past U+FFFF as
+surrogate pairs (#79)."
+  (string "" :type string))
+
+(defmethod yason:encode ((text %json-text) &optional (stream *standard-output*))
+  (write-json-string (%json-text-string text) stream :hex-case :upper)
+  text)
+
 (defun %scalar (value)
   "VALUE as yason encodes a JSON scalar: NIL → false, :NULL → null."
   (cond ((eq value :null) :null)
@@ -38,6 +48,7 @@ cannot handle; only those signalled inside FORM become JSON-ENCODE-ERRORs."
         ((and (floatp value) (float-special value))
          (error 'json-encode-error
                 :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
+        ((stringp value) (%raw-string value))
         (t value)))
 
 (defun %sorted-members (table)
@@ -75,8 +86,8 @@ first occurrence of a key wins; a hash-table in sorted key order (STRING<)."
         (%members value
                   (lambda (key v)
                     (if (%compound-p v)
-                        (yason:with-object-element (key) (%emit-compound v))
-                        (%yason (yason:encode-object-element key (%scalar v)))))))
+                        (yason:with-object-element ((%raw-string key)) (%emit-compound v))
+                        (%yason (yason:encode-object-element (%raw-string key) (%scalar v)))))))
       (yason:with-array ()
         (map nil (lambda (x)
                    (if (%compound-p x)
