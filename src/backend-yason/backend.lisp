@@ -9,21 +9,8 @@
   (prog1 (setf *json-backend* (make-yason-backend))
     (install-serdes-json-hooks)))
 
-(defun %object-key (key)
-  "JSON member name for an alist or hash-table KEY: a string as is, a symbol
-downcased (:foo-bar → \"foo-bar\")."
-  (if (stringp key) key (string-downcase (string key))))
-
-(defun %alist-object-p (value)
-  "True when VALUE is a non-empty alist whose keys are strings or symbols."
-  (and (consp value)
-       (every (lambda (c)
-                (and (consp c) (or (stringp (car c)) (symbolp (car c)))))
-              value)))
-
 (defun %compound-p (value)
-  (and (not (stringp value))
-       (or (hash-table-p value) (consp value) (vectorp value))))
+  (member (json-kind value) '(:object :array)))
 
 (defmacro %yason (form)
   "Run FORM, a call into yason. Yason signals plain errors for input it
@@ -42,52 +29,30 @@ surrogate pairs (#79)."
   text)
 
 (defun %scalar (value)
-  "VALUE as yason encodes a JSON scalar: NIL → false, :NULL → null."
-  (cond ((eq value :null) :null)
-        ((null value) 'yason:false)
-        ((and (floatp value) (float-special value))
-         (error 'json-encode-error
-                :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
-        ((stringp value) (%raw-string value))
-        (t value)))
-
-(defun %sorted-members (table)
-  "Members of hash-table TABLE as (key-string . value), sorted by code point
-on the key strings (CODE-POINT<), so output never depends on MAPHASH order or
-on the Lisp's string representation. Two keys naming the same member (:a and
-\"a\") signal JSON-ENCODE-ERROR."
-  (let ((members '()))
-    (maphash (lambda (k v) (push (cons (%object-key k) v) members)) table)
-    (setf members (sort members #'code-point< :key #'car))
-    (loop for (a b) on members
-          when (and b (string= (car a) (car b)))
-            do (error 'json-encode-error
-                      :message (format nil "hash-table keys collide on member ~s"
-                                       (car a))))
-    members))
-
-(defun %members (value fn)
-  "Call FN with each (key value) of object VALUE: an alist in alist order,
-first occurrence of a key wins; a hash-table in sorted key order (STRING<)."
-  (if (hash-table-p value)
-      (loop for (key . v) in (%sorted-members value)
-            do (funcall fn key v))
-      (let ((seen (make-hash-table :test #'equal)))
-        (loop for (k . v) in value
-              for key = (%object-key k)
-              unless (gethash key seen)
-                do (setf (gethash key seen) t)
-                   (funcall fn key v)))))
+  "VALUE as yason encodes a JSON scalar: NIL -> false, :NULL -> null. A value
+outside the mapping signals JSON-ENCODE-ERROR."
+  (ecase (json-kind value)
+    (:null :null)
+    (:true t)
+    (:false 'yason:false)
+    (:string (%raw-string value))
+    (:number
+     (when (and (floatp value) (float-special value))
+       (error 'json-encode-error
+              :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
+     value)
+    ((nil)
+     (error 'json-encode-error
+            :message (format nil "cannot encode ~s as JSON" value)))))
 
 (defun %emit-compound (value)
   "Write compound VALUE in the current yason:with-output context."
-  (if (or (hash-table-p value) (%alist-object-p value))
+  (if (eq (json-kind value) :object)
       (yason:with-object ()
-        (%members value
-                  (lambda (key v)
-                    (if (%compound-p v)
-                        (yason:with-object-element ((%raw-string key)) (%emit-compound v))
-                        (%yason (yason:encode-object-element (%raw-string key) (%scalar v)))))))
+        (do-json-members (key v value)
+          (if (%compound-p v)
+              (yason:with-object-element ((%raw-string key)) (%emit-compound v))
+              (%yason (yason:encode-object-element (%raw-string key) (%scalar v))))))
       (yason:with-array ()
         (map nil (lambda (x)
                    (if (%compound-p x)

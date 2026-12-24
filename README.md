@@ -70,6 +70,7 @@ Value mapping: objects → string-key hash-tables; arrays → vectors; `null` �
 - An alist (ordered input) keeps its order, nested alists included. On a duplicate key the first occurrence wins (`assoc` semantics).
 - A hash-table (unordered input) encodes with its keys sorted by code point (`code-point<`, 0.9.0), never in `maphash` order; on a Lisp with UTF-16 strings (ABCL) a key past U+FFFF still sorts after U+E000–U+FFFF. Keys that name the same member (`:a` and `"a"`) signal `json-encode-error`.
 - A plist is a list, so it encodes as an array, not an object.
+- One mapping for every writer (`json-protocol` 0.12.0, backends 0.10.0 / 0.11.0): `json-kind` says what a value is (`:null :true :false :string :number :object :array`, or NIL outside the mapping), `json-members` / `do-json-members` give an object's members, `json-member-name` a key's name (string, downcased symbol, or an integer in decimal: integer hash-table keys now encode on every backend). Backend authors use these; a dotted list is outside the mapping. jzon still writes values outside it its own way (#83).
 - Output is compact (no whitespace).
 - Strings are written by `write-json-string` (`json-protocol` 0.10.0, `json-backend-yason` 0.10.0): a character past U+FFFF is raw UTF-8 on every backend, as `JSON.stringify` writes it; control characters and lone surrogates are `\uXXXX`.
 

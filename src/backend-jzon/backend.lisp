@@ -10,63 +10,32 @@
   (prog1 (setf *json-backend* (make-jzon-backend))
     (install-serdes-json-hooks)))
 
-(defun %object-key (key)
-  "JSON member name for an alist or hash-table KEY: a string as is, a symbol
-downcased (:foo-bar → \"foo-bar\")."
-  (if (stringp key) key (string-downcase (string key))))
-
-(defun %alist-object-p (value)
-  "True when VALUE is a non-empty alist whose keys are strings or symbols."
-  (and (consp value)
-       (every (lambda (c)
-                (and (consp c) (or (stringp (car c)) (symbolp (car c)))))
-              value)))
-
-(defun %sorted-members (table)
-  "Members of hash-table TABLE as (key-string . value), sorted by code point
-on the key strings (CODE-POINT<), so output never depends on MAPHASH order or
-on the Lisp's string representation. Two keys naming the same member (:a and
-\"a\") signal JSON-ENCODE-ERROR."
-  (let ((members '()))
-    (maphash (lambda (k v) (push (cons (%object-key k) v) members)) table)
-    (setf members (sort members #'code-point< :key #'car))
-    (loop for (a b) on members
-          when (and b (string= (car a) (car b)))
-            do (error 'json-encode-error
-                      :message (format nil "hash-table keys collide on member ~s"
-                                       (car a))))
-    members))
-
 (defun %write (writer value)
-  "Write VALUE with jzon WRITER per the json-protocol mapping. An alist is
-written as an object in alist order (first occurrence of a key wins); a
-hash-table in code point order of its keys (CODE-POINT<). Nothing goes
-through an intermediate hash-table."
-  (cond
-    ((eq value :null) (com.inuoe.jzon:write-value writer 'null))
-    ((null value) (com.inuoe.jzon:write-value writer nil))
-    ((stringp value) (com.inuoe.jzon:write-value writer value)) ; strings are vectors
-    ((hash-table-p value)
-     (com.inuoe.jzon:with-object writer
-       (loop for (key . v) in (%sorted-members value)
-             do (com.inuoe.jzon:write-key writer key)
-                (%write writer v))))
-    ((%alist-object-p value)
-     (let ((seen (make-hash-table :test #'equal)))
-       (com.inuoe.jzon:with-object writer
-         (loop for (k . v) in value
-               for key = (%object-key k)
-               unless (gethash key seen)
-                 do (setf (gethash key seen) t)
-                    (com.inuoe.jzon:write-key writer key)
-                    (%write writer v)))))
-    ((or (consp value) (vectorp value))
-     (com.inuoe.jzon:with-array writer
-       (map nil (lambda (x) (%write writer x)) value)))
-    (t
+  "Write VALUE with jzon WRITER per the json-protocol mapping (JSON-KIND,
+JSON-MEMBERS): an alist in alist order (first occurrence of a key wins), a
+hash-table in code point order of its keys. Nothing goes through an
+intermediate hash-table. A value outside the mapping goes to jzon as is."
+  (ecase (json-kind value)
+    (:null (com.inuoe.jzon:write-value writer 'null))
+    (:true (com.inuoe.jzon:write-value writer t))
+    (:false (com.inuoe.jzon:write-value writer nil))
+    (:string (com.inuoe.jzon:write-value writer value))
+    (:number
      (when (and (floatp value) (float-special value))
        (error 'json-encode-error
               :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
+     (com.inuoe.jzon:write-value writer value))
+    (:object
+     (com.inuoe.jzon:with-object writer
+       (do-json-members (key v value)
+         (com.inuoe.jzon:write-key writer key)
+         (%write writer v))))
+    (:array
+     (com.inuoe.jzon:with-array writer
+       (map nil (lambda (x) (%write writer x)) value)))
+    ((nil)
+     ;; Outside the mapping: jzon's own rules (symbols as their names, CLOS
+     ;; objects by slot) until #83 settles one answer for every backend.
      (com.inuoe.jzon:write-value writer value))))
 
 (defun %stringify (value stream)
