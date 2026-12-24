@@ -59,6 +59,8 @@
            #:json-value
            #:call-with-json-value
            #:with-json-value
-           #:json-complex-value))
+           #:json-complex-value
+           #:json-syntax-error
+           #:close-json-text))
 
 (in-package #:json-protocol)

@@ -67,6 +67,17 @@ the event reader. Custom `backend-decode` methods must accept the new keyword.
 
 **Decode errors:** every decode failure is a `json-parse-error`: syntax errors from the event parser, invalid UTF-8 in octets, backend errors. `json-error-cause` returns the original condition.
 
+**Syntax errors and partial documents** (`json-protocol` 0.16.0, `json-backend-jzon` 0.13.0, serdes-protocol 0.6.0, #93): `decode` and `decode-octets` check the text against the RFC 8259 grammar in one pass (no recursion) on every backend, and signal `json-syntax-error` for malformed text. It is a `json-parse-error` and a `serdes-protocol:serdes-syntax-error`: `serdes-parse-error-position` (0-based characters into the decoded text), `-line` (1-based), `-column` (0-based), `serdes-syntax-error-eof-p`; `json-error-cause` / `serdes-error-cause` give the backend's own condition, or NIL when the backend signalled none. yason gets stricter: `-`, `[01]`, `[1,]`, `2.`, `1E+` and raw control characters in strings are now errors there too (#94, #95). When a value began, strict `decode` offers the `serdes-protocol:close-document` restart; `:partial t` returns `(values value incomplete)`, INCOMPLETE the closed condition or NIL. The cut is the end of input or the first rejected character; text after it is ignored. At the cut open collections are closed, a cut string value is kept as read, and a trailing comma, a key with no value, a cut escape (half a surrogate pair included), a half literal and a number not complete in the grammar (`-`, `1.`, `1e`, `1e+`) are dropped. Nothing began (`""`, `tru`, `-`, `]`): the error stands, no restart. Octets that end inside a UTF-8 sequence are a truncation (eof-p); invalid UTF-8 inside is a `json-parse-error`, never closed. Limits and `:duplicate-keys :error` still signal. `close-json-text` gives the closed text and the condition, for backends whose parser cannot close a document itself.
+
+```lisp
+(json-protocol:decode "{\"a\": [1, 2" :partial t)  ; → {"a": [1, 2]}, #<json-syntax-error … end of input>
+(handler-bind ((json-protocol:json-syntax-error #'serdes-protocol:close-document))
+  (json-protocol:decode "[1, @, 2]"))                ; → #(1)
+(serdes-protocol:decode "[1, \"ab" :format :json :partial t) ; → #(1 "ab"), condition
+```
+
+The jzon event parser (`backend-make-event-parser`) takes `:aliases` (no effect: JSON has no anchors) and `:partial`. With `:partial t` it reads the whole source, closes it as `decode :partial t` does and emits the events of that value; `serdes-protocol:event-parser-incomplete` returns the condition after EOF. Strict streaming is unchanged.
+
 **Error translation** (`json-protocol` 0.7.0, backends 0.7.0): backends translate only foreign conditions (the JSON library's own, `json-foreign-error`: reader, arithmetic, stream and encoding errors), with `handler-bind`, so the stack is not unwound: restarts offered where the original was signalled stay available to the caller's handlers. A `type-error` or other programming error inside a backend reaches the caller as itself. Backends use `(with-json-translation (json-parse-error :prefix "…" :types (lib:error)) …)` and `translate-json-error`; `source-text` reads a string, UTF-8 octet or stream source. Encoding a NaN or an infinity is a `json-encode-error` on both backends (`float-special`). `backend-encode` no longer takes `:false-nil`.
 
 ```lisp

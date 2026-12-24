@@ -12,7 +12,11 @@
    (depth :initform 0 :accessor %depth
           :documentation "Arrays/objects open, counted across both read APIs (#34).")
    (owned-stream :initarg :owned-stream :initform nil :reader %owned-stream
-                 :documentation "The file opened for a pathname source, closed with the parser (#55).")))
+                 :documentation "The file opened for a pathname source, closed with the parser (#55).")
+   (incomplete :initarg :incomplete :initform nil :reader %incomplete
+               :documentation "Under :PARTIAL T, the JSON-SYNTAX-ERROR the source was closed at (#93).")
+   (at-eof :initform nil :accessor %at-eof
+           :documentation "True once PARSE-NEXT-EVENT has returned EOF.")))
 
 (defun %event-depth-error (parser)
   (let ((limit (%max-depth parser)))
@@ -46,16 +50,36 @@ jzon reads (#55). A new source kind is a new method."))
   ;; Octets (SOURCE-TEXT decodes UTF-8 and rejects other vectors).
   (%event-source (source-text source)))
 
+(defgeneric %partial-text (source max-depth)
+  (:documentation "SOURCE read whole and closed off by CLOSE-JSON-TEXT (#93):
+(values TEXT INCOMPLETE). A pathname's file is read and closed here."))
+
+(defmethod %partial-text (source max-depth)
+  (close-json-text source :max-depth max-depth))
+
+(defmethod %partial-text ((source pathname) max-depth)
+  ;; Octets, so a UTF-8 sequence cut at the end of the file is a truncation.
+  (with-open-file (in source :element-type '(unsigned-byte 8))
+    (let ((octets (make-array (file-length in) :element-type '(unsigned-byte 8))))
+      (close-json-text (subseq octets 0 (read-sequence octets in)) :max-depth max-depth))))
+
 (defmethod serdes-protocol:backend-make-event-parser
     ((backend json-serdes-backend) source
-     &key max-depth max-string-length)
+     &key max-depth max-string-length aliases partial)
   "BACKEND is the parser's backend. A NIL limit falls back to the json-protocol
 special (*JSON-MAX-DEPTH*, *JSON-MAX-STRING-LENGTH*; NIL there: none), so an
 explicit NIL here is not \"no limit\" as it is in DECODE. jzon's own defaults
-(1 MiB strings, depth 128) are never used (#25)."
+(1 MiB strings, depth 128) are never used (#25). ALIASES: accepted, no effect
+(JSON has no anchors). PARTIAL true: the source is read whole and closed off
+as DECODE :PARTIAL T closes it; the events are those of the closed text and
+EVENT-PARSER-INCOMPLETE gives the JSON-SYNTAX-ERROR after EOF (#93)."
+  (declare (ignore aliases))
   (let ((max-depth (or max-depth *json-max-depth*))
         (max-string-length (or max-string-length *json-max-string-length*))
+        (incomplete nil)
         (parser nil))
+    (when partial
+      (setf (values source incomplete) (%partial-text source max-depth)))
     (multiple-value-bind (in owned) (%event-source source)
       (unwind-protect
            (setf parser (make-instance
@@ -66,7 +90,8 @@ explicit NIL here is not \"no limit\" as it is in DECODE. jzon's own defaults
                                 in :max-string-length (%jzon-max-string-length max-string-length))
                          :max-depth max-depth
                          :max-string-length max-string-length
-                         :owned-stream owned))
+                         :owned-stream owned
+                         :incomplete incomplete))
         (unless (or parser (null owned))
           (close owned))))))
 
@@ -85,9 +110,13 @@ explicit NIL here is not \"no limit\" as it is in DECODE. jzon's own defaults
       ((:end-array :end-object)
        (decf (%depth parser))
        (values event value))
-      ((nil) (values nil nil))
+      ((nil) (setf (%at-eof parser) t) (values nil nil))
       (:value (values :value (%jzon-scalar value)))
       (otherwise (values event value)))))
+
+(defmethod serdes-protocol:event-parser-incomplete ((parser json-event-parser))
+  ;; The closed condition, once EOF is reached (#93).
+  (and (%at-eof parser) (%incomplete parser)))
 
 (defmethod serdes-protocol:parse-next-element ((parser json-event-parser) &key)
   "The next value, built from PARSE-NEXT-EVENT: depth and limits are counted
