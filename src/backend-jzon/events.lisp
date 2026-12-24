@@ -20,70 +20,73 @@
            :limit :max-depth :value limit
            :message (format nil "max-depth ~d exceeded" limit))))
 
-(defun %event-source (source)
-  "SOURCE for jzon:make-parser, and the stream opened for it (or NIL). Text
-in memory (a string or UTF-8 octets) is scanned first for over-long numbers
-and huge exponents (#51); a stream, or the file of a pathname, is read
-through MAKE-SOURCE-LIMITS-STREAM, which checks the same as jzon reads (#55)."
-  (flet ((scan (text)
-           (check-source-limits text :max-number-length *json-max-number-length*))
-         (checked (stream)
-           (make-source-limits-stream stream
-                                      :max-number-length *json-max-number-length*)))
-    (etypecase source
-      (stream (values (checked source) nil))
-      (pathname
-       ;; Opened as jzon opens it.
-       (let ((file (open source :direction :input :external-format :utf-8
-                                :element-type 'character)))
-         (values (checked file) file)))
-      (string (values (scan source) nil))
-      ((vector (unsigned-byte 8))
-       (values (scan (source-text source))
-               nil)))))
+(defgeneric %event-source (source)
+  (:documentation "SOURCE for jzon:make-parser, and the stream opened for it (or
+NIL). Text in memory (a string or UTF-8 octets) is scanned first for
+over-long numbers and huge exponents (#51); a stream, or the file of a
+pathname, is read through MAKE-SOURCE-LIMITS-STREAM, which checks the same as
+jzon reads (#55). A new source kind is a new method."))
+
+(defun %checked-stream (stream)
+  (make-source-limits-stream stream :max-number-length *json-max-number-length*))
+
+(defmethod %event-source ((source stream))
+  (values (%checked-stream source) nil))
+
+(defmethod %event-source ((source pathname))
+  ;; Opened as jzon opens it.
+  (let ((file (open source :direction :input :external-format :utf-8
+                           :element-type 'character)))
+    (values (%checked-stream file) file)))
+
+(defmethod %event-source ((source string))
+  (values (check-source-limits source :max-number-length *json-max-number-length*) nil))
+
+(defmethod %event-source ((source vector))
+  ;; Octets (SOURCE-TEXT decodes UTF-8 and rejects other vectors).
+  (%event-source (source-text source)))
 
 (defmethod serdes-protocol:backend-make-event-parser
     ((backend json-serdes-backend) source
      &key max-depth max-string-length)
-  "NIL limits fall back to the json-protocol specials (NIL: none). jzon's own
-defaults (1 MiB strings, depth 128) are never used (#25)."
-  (declare (ignore backend))
+  "BACKEND is the parser's backend. A NIL limit falls back to the json-protocol
+special (*JSON-MAX-DEPTH*, *JSON-MAX-STRING-LENGTH*; NIL there: none), so an
+explicit NIL here is not \"no limit\" as it is in DECODE. jzon's own defaults
+(1 MiB strings, depth 128) are never used (#25)."
   (let ((max-depth (or max-depth *json-max-depth*))
-        (max-string-length (or max-string-length *json-max-string-length*)))
+        (max-string-length (or max-string-length *json-max-string-length*))
+        (parser nil))
     (multiple-value-bind (in owned) (%event-source source)
-      (let ((done nil))
-        (unwind-protect
-             (prog1 (make-instance
-                     'json-event-parser
-                     :backend (serdes-protocol:find-backend :json)
-                     :source source
-                     :jzon (com.inuoe.jzon:make-parser
-                            in :max-string-length (%jzon-max-string-length max-string-length))
-                     :max-depth max-depth
-                     :max-string-length max-string-length
-                     :owned-stream owned)
-               (setf done t))
-          (when (and owned (not done))
-            (close owned)))))))
+      (unwind-protect
+           (setf parser (make-instance
+                         'json-event-parser
+                         :backend backend
+                         :source source
+                         :jzon (com.inuoe.jzon:make-parser
+                                in :max-string-length (%jzon-max-string-length max-string-length))
+                         :max-depth max-depth
+                         :max-string-length max-string-length
+                         :owned-stream owned))
+        (unless (or parser (null owned))
+          (close owned))))))
 
 ;; jzon's token reader takes no depth limit: count containers here.
 (defmethod serdes-protocol:parse-next-event ((parser json-event-parser))
   (multiple-value-bind (event value)
       (%with-jzon-errors (:limit (values :max-string-length (%max-string-length parser)))
-        ;; jzon's token reader counts no depth: a jzon limit is a string limit.
         (com.inuoe.jzon:parse-next (%jzon-parser parser)))
     (case event
       ((:begin-array :begin-object)
        (let ((limit (%max-depth parser)))
          (when (and limit (>= (%depth parser) limit))
            (%event-depth-error parser)))
-       (incf (%depth parser)))
+       (incf (%depth parser))
+       (values event value))
       ((:end-array :end-object)
-       (decf (%depth parser))))
-    (case event
+       (decf (%depth parser))
+       (values event value))
       ((nil) (values nil nil))
-      (:value (values :value (%from-jzon value)))
-      (:object-key (values :object-key value))
+      (:value (values :value (%jzon-scalar value)))
       (otherwise (values event value)))))
 
 (defmethod serdes-protocol:parse-next-element ((parser json-event-parser) &key)
@@ -117,7 +120,7 @@ ends the open container."
 
 ;; jzon closes the file it opened for a pathname; a caller's stream stays open.
 (defmethod serdes-protocol:close-event-parser ((parser json-event-parser))
-  (com.inuoe.jzon:close-parser (%jzon-parser parser))
-  (when (%owned-stream parser)
-    (close (%owned-stream parser)))
+  (unwind-protect (com.inuoe.jzon:close-parser (%jzon-parser parser))
+    (when (%owned-stream parser)
+      (close (%owned-stream parser))))
   (call-next-method))

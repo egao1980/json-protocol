@@ -183,3 +183,15 @@
       (serdes-protocol:map-events (lambda (e v) (declare (ignore e v)) (return-from early))
                                   in :format :json))
     (ok (open-stream-p in))))
+
+(deftest event-parser-keeps-its-backend
+  ;; #70: a parser made from a backend instance reports that instance, not
+  ;; the one registered for :json.
+  (%ensure-jzon)
+  (let* ((backend (make-json-serdes-backend))
+         (p (serdes-protocol:backend-make-event-parser backend "[1]")))
+    (ok (eq backend (serdes-protocol:event-parser-backend p)))
+    (ok (not (eq (serdes-protocol:find-backend :json) backend)))
+    (ok (eq :begin-array (serdes-protocol:parse-next-event p)))
+    (ok (equal '(:value 1) (multiple-value-list (serdes-protocol:parse-next-event p))))
+    (serdes-protocol:close-event-parser p)))
