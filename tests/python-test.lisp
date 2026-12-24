@@ -36,7 +36,7 @@
   (%fixture-forms "python-dumps.sexp"))
 
 (deftest-parametrize python-dumps-table
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((cases (%py-cases))
           (failures '()))
@@ -54,7 +54,7 @@
                   (subseq failures 0 (min 10 (length failures))))))))
 
 (deftest-parametrize python-style-options
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     ;; Any option selects the python style; defaults stay compact.
     (ok (string= "{\"a\":[1,2]}" (encode '(("a" 1 2)))))
@@ -77,7 +77,7 @@
                 (encode-to-octets #("é") :ensure-ascii nil)))))
 
 (deftest-parametrize encode-style-choice
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; #69: an explicit :compact is compact or an error, never Python style.
   (with-backend (backend)
     (ok (string= "[1,2]" (encode #(1 2) :style :compact)))
@@ -116,7 +116,7 @@
                'json-encode-error)))
 
 (deftest-parametrize python-style-float-extremes
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; json-protocol#61: the infinity check overflowed on the largest finite
   ;; floats outside SBCL and ECL.
   (with-backend (backend)

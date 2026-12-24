@@ -1,15 +1,15 @@
 ---
 system: json-protocol
 test-system: json-protocol/tests
-brief: docs/refs-partial.md
+brief: docs/builtin-backend.md
 ---
 
-Implement partial JSON documents (egao1980/json-protocol#93), exactly as `docs/refs-partial.md` locks them. Needs serdes-protocol 0.6.0 (egao1980/serdes-protocol#47, #48) published first; raise the `:depends-on` floor.
+Implement the built-in backend (egao1980/json-protocol#98, slice of egao1980/yaml-protocol#34), exactly as `docs/builtin-backend.md` locks it.
 
-- `json-syntax-error` (a `json-parse-error` and a `serdes-protocol:serdes-syntax-error`) for malformed text on every backend, with position, line, column, eof-p and the backend's condition as cause.
-- `close-document` offered by strict `decode` / `decode-octets`; `:partial t` → `(values value incomplete)`.
-- The closing-off rules of the brief, in a first-party layer over `*json-backend*` (jzon and yason).
-- The jzon event parser: accepts `:aliases`, and `:partial t` gives the events of the partial value and `serdes-protocol:event-parser-incomplete`.
-- serdes-protocol through its exported API only.
+- Exports `builtin-backend`, `make-builtin-backend`, `use-builtin-backend`; `backend-encode` / `backend-decode` methods taking the limits and the duplicate-name policy.
+- `decode`, `decode-octets`, `encode`, `encode-to-octets` use it when `*json-backend*` is NIL, without setting `*json-backend*`.
+- Same outcome as jzon on every shared case: numbers, strings and surrogates, key order, condition kinds.
+- In the `json-protocol` system, no new dependency. Start from yaml-protocol 0.12.0's reader and writer (the brief names the gaps); json-protocol's own exported mapping for the writer.
+- Measure `decode` of `(%corpus-document 20000)` against the brief's baseline and put the figure in the PR.
 
-Done when `tests/partial-test.lisp` passes and the full suite stays green. Do not edit `tests/`, `tools/gen-partial-reference.py`, this file or `docs/refs-partial.md`.
+Done when `tests/builtin-test.lisp` and every `builtin` row pass and the full suite stays green. Do not edit `tests/`, this file or `docs/builtin-backend.md`.

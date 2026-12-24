@@ -18,13 +18,22 @@
     (yield (json-backend-yason:use-yason-backend))
     (setf *json-backend* old)))
 
+(deffixture builtin-backend ()
+  "*JSON-BACKEND* is the built-in backend for the test, as it was afterwards."
+  (let ((old *json-backend*))
+    (yield (use-builtin-backend))
+    (setf *json-backend* old)))
+
 (defmacro with-backend ((name) &body body)
-  "Run BODY with the backend NAME (:jzon or :yason) selected."
-  `(call-with-fixtures (list (ecase ,name (:jzon 'jzon-backend) (:yason 'yason-backend)))
+  "Run BODY with the backend NAME (:jzon, :yason or :builtin) selected."
+  `(call-with-fixtures (list (ecase ,name
+                               (:jzon 'jzon-backend)
+                               (:yason 'yason-backend)
+                               (:builtin 'builtin-backend)))
                        (lambda () ,@body)))
 
 (deftest-parametrize json-octets-always-utf-8
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     ;; Compare against fixed wire bytes so a matching pair of wrong codecs
     ;; cannot hide the error in a round trip (#47).
@@ -49,7 +58,7 @@ far from any sorted or insertion-hash order."
           (mapcar (lambda (c) (format nil "\"~A\":~D" (car c) (cdr c))) alist)))
 
 (deftest-parametrize alist-order-flat
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (ok (string= "{\"z\":1,\"a\":2,\"m\":3}"
                  (encode '(("z" . 1) ("a" . 2) ("m" . 3)))))
@@ -60,7 +69,7 @@ far from any sorted or insertion-hash order."
                    (encode '(("z" . 1) ("a" . 2)) :stream s))))))
 
 (deftest-parametrize alist-order-nested
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (ok (string= (concatenate 'string
                               "{\"outer\":{\"z\":1,\"a\":null},"
@@ -75,7 +84,7 @@ far from any sorted or insertion-hash order."
                  (encode '((("b" . 1)) (("a" . 2))))))))
 
 (deftest-parametrize alist-duplicate-keys
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (ok (string= "{\"k\":1,\"j\":2}"
                  (encode '(("k" . 1) ("j" . 2) ("k" . 3)))))
@@ -83,8 +92,8 @@ far from any sorted or insertion-hash order."
     (ok (string= "{\"a\":1}" (encode '(("a" . 1) (:a . 2)))))))
 
 (deftest-parametrize alist-order-long
-    ((backend n) :ids ("jzon-60" "yason-60" "jzon-500" "yason-500")
-     (:jzon 60) (:yason 60) (:jzon 500) (:yason 500))
+    ((backend n) :ids ("jzon-60" "yason-60" "builtin-60" "jzon-500" "yason-500" "builtin-500")
+     (:jzon 60) (:yason 60) (:builtin 60) (:jzon 500) (:yason 500) (:builtin 500))
   (with-backend (backend)
     (let* ((alist (%long-alist n))
            (json (encode alist)))
@@ -94,7 +103,7 @@ far from any sorted or insertion-hash order."
         (ok (every (lambda (c) (eql (cdr c) (gethash (car c) back))) alist))))))
 
 (deftest-parametrize hash-table-still-encodes
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((ht (make-hash-table :test #'equal)))
       (setf (gethash "only" ht) '(("z" . 1) ("a" . 2)))
@@ -128,8 +137,10 @@ implementation decides iteration order."
           (return table))))))
 
 (deftest-parametrize hash-table-sorted-keys
-    ((backend n) :ids ("jzon-3" "yason-3" "jzon-60" "yason-60" "jzon-500" "yason-500")
-     (:jzon 3) (:yason 3) (:jzon 60) (:yason 60) (:jzon 500) (:yason 500))
+    ((backend n) :ids ("jzon-3" "yason-3" "builtin-3" "jzon-60" "yason-60" "builtin-60"
+                       "jzon-500" "yason-500" "builtin-500")
+     (:jzon 3) (:yason 3) (:builtin 3) (:jzon 60) (:yason 60) (:builtin 60)
+     (:jzon 500) (:yason 500) (:builtin 500))
   (with-backend (backend)
     (let* ((table (%unsorted-table n))
            ;; Expected order comes from the key names, never from MAPHASH.
@@ -145,7 +156,7 @@ implementation decides iteration order."
                    (encode table))))))
 
 (deftest-parametrize hash-table-sorted-mixed
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((table (make-hash-table :test #'equal))
           (inner (make-hash-table :test #'equal)))
@@ -165,7 +176,7 @@ implementation decides iteration order."
       (ok (signals (encode clash) 'json-encode-error)))))
 
 (deftest-parametrize hash-table-keys-by-code-point
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; #71: U+FFFD sorts before U+1F600 on every Lisp, UTF-16 strings (ABCL)
   ;; included, where the surrogate pair would sort first by code unit.
   (with-backend (backend)
@@ -179,7 +190,7 @@ implementation decides iteration order."
       (ok (not (code-point< emoji replacement))))))
 
 (deftest-parametrize non-bmp-text-is-raw-utf-8
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; Same bytes on every backend: a character past U+FFFF is written as is,
   ;; as JSON.stringify does, in keys and values, at top level and nested (#79).
   (with-backend (backend)
@@ -197,7 +208,8 @@ implementation decides iteration order."
 
 (deftest backends-agree-on-string-escapes
   ;; Controls, DEL, surrogates (where the Lisp has them), the BMP edge and
-  ;; planes 1 and 16: jzon and yason write the same text (#79).
+  ;; planes 1 and 16: jzon, yason and the built-in backend write the same
+  ;; text (#79, #98).
   (flet ((enc (backend s)
            (with-backend (backend) (encode (list (cons s (vector s)))))))
     (let ((bad '()))
@@ -205,7 +217,9 @@ implementation decides iteration order."
         (loop for code from (first range) below (second range)
               for c = (code-char code)
               for s = (and c (format nil "a~cb" c))
-              when (and s (string/= (enc :jzon s) (enc :yason s)))
+              when (and s (let ((jzon (enc :jzon s)))
+                            (or (string/= jzon (enc :yason s))
+                                (string/= jzon (enc :builtin s)))))
                 do (push code bad)))
       (ok (null bad) (format nil "differ at ~{~x~^ ~}" (reverse bad))))))
 
@@ -235,8 +249,8 @@ implementation decides iteration order."
                (nreverse names)))))
 
 (deftest writers-agree-on-the-mapping
-  ;; #68: jzon, yason and Python style write the mapping the same way.
-  ;; Values outside it: mapping-test.lisp (#83).
+  ;; #68: jzon, yason, the built-in backend and Python style write the
+  ;; mapping the same way. Values outside it: mapping-test.lisp (#83).
   (flet ((outcome (thunk)
            (handler-case (funcall thunk)
              (json-encode-error () :encode-error))))
@@ -246,10 +260,11 @@ implementation decides iteration order."
                            '(("k" . :null) ("t" . t) ("f"))))
         (let ((jzon (outcome (lambda () (with-backend (:jzon) (encode value)))))
               (yason (outcome (lambda () (with-backend (:yason) (encode value)))))
+              (builtin (outcome (lambda () (with-backend (:builtin) (encode value)))))
               (python (outcome (lambda ()
                                  (remove #\Space (encode value :style :python))))))
-          (ok (and (equal jzon yason) (equal jzon python))
-              (format nil "~s: ~s ~s ~s" value jzon yason python)))))))
+          (ok (and (equal jzon yason) (equal jzon builtin) (equal jzon python))
+              (format nil "~s: ~s ~s ~s ~s" value jzon yason builtin python)))))))
 
 ;;;; Decode limits (#25). No limit by default: JSON-RPC peers (ACP, MCP)
 ;;;; carry whole files and tool results. jzon's own defaults (1 MiB strings,
@@ -275,7 +290,7 @@ implementation decides iteration order."
       0))
 
 (deftest-parametrize decode-string-over-3-mib
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let* ((n (+ (* 3 1024 1024) 17))
            (big (%big-string n))
@@ -288,13 +303,13 @@ implementation decides iteration order."
       (ok (string= big (decode-octets (encode-to-octets big)))))))
 
 (deftest-parametrize decode-deep-nesting
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     ;; Past jzon's default max-depth (128).
     (ok (= 200 (%depth-of (decode (%nested 200)))))))
 
 (deftest-parametrize duplicate-key-policies
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((text "{\"a\":false,\"a\":null,\"a\":3}"))
       (ok (null (gethash "a" (decode text :duplicate-keys :first) :missing)))
@@ -309,7 +324,7 @@ implementation decides iteration order."
       (ok (equalp #(1) (gethash "a" (decode text :duplicate-keys :last)))))))
 
 (deftest-parametrize typed-conditions-and-restarts
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; #67: handlers read slots, not text; restarts recover.
   (with-backend (backend)
     (let ((e (handler-case (decode "{\"a\":1,\"b\":2,\"a\":3}" :duplicate-keys :error)
@@ -337,14 +352,16 @@ implementation decides iteration order."
 (deftest-parametrize one-decode-path-every-policy
     ((policy) :ids ("first" "last" "error" "backend") (:first) (:last) (:error) (:backend))
   ;; #66: every policy decodes through one path; without repeated names they
-  ;; all agree, and both backends agree with each other.
+  ;; all agree, and every backend agrees with jzon (#98: built-in too).
   (dolist (text '("{\"a\":[1,2.5,\"x\",null,true,false,{}],\"b\":{\"c\":{\"d\":[]}}}"
                   "[{\"k\":\"\\u00e9\\ud83d\\ude00\"},[[[]]],-0.5e-3,12345678901234567890]"
                   "\"s\"" "null" "{}" "[]"))
     (let ((jzon (with-backend (:jzon) (decode text :duplicate-keys policy)))
           (yason (with-backend (:yason) (decode text :duplicate-keys policy)))
+          (builtin (with-backend (:builtin) (decode text :duplicate-keys policy)))
           (reference (with-backend (:jzon) (decode text :duplicate-keys :last))))
       (ok (equalp jzon yason) (format nil "~a: jzon = yason" text))
+      (ok (equalp jzon builtin) (format nil "~a: jzon = builtin" text))
       (ok (equalp reference jzon) (format nil "~a: same as :last" text))))
   (let ((text "{\"a\":1,\"b\":{\"a\":2,\"a\":3},\"a\":4}"))
     (flet ((run (backend)
@@ -352,15 +369,19 @@ implementation decides iteration order."
                (handler-case (let ((v (decode text :duplicate-keys policy)))
                                (list (gethash "a" v) (gethash "a" (gethash "b" v))))
                  (json-duplicate-name-error () :error)))))
-      (ok (equal (ecase policy
-                   (:first '(1 2)) ((:last) '(4 3)) (:error :error) (:backend '(4 3)))
-                 (run :jzon)))
+      ;; The built-in backend's own policy (:BACKEND) is :LAST, as jzon,
+      ;; JSON.parse and json.loads.
+      (dolist (backend '(:jzon :builtin))
+        (ok (equal (ecase policy
+                     (:first '(1 2)) ((:last) '(4 3)) (:error :error) (:backend '(4 3)))
+                   (run backend))
+            (format nil "~a ~a" backend policy)))
       (ok (equal (ecase policy
                    (:first '(1 2)) ((:last) '(4 3)) ((:error :backend) :error))
                  (run :yason))))))
 
 (deftest-parametrize unsupported-value-restart
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; #67, #83: USE-VALUE replaces a value with no mapping on every backend
   ;; and in Python style.
   (flet ((replacing (thunk)
@@ -378,7 +399,7 @@ implementation decides iteration order."
                                            (json-unsupported-value-error (e) e)))))))
 
 (deftest-parametrize duplicate-names-are-local-and-decoded
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((text "[{\"name\":1,\"n\\u0061me\":2}]"))
       (handler-case (progn (decode text :duplicate-keys :error) (ok nil))
@@ -401,11 +422,11 @@ implementation decides iteration order."
                  'json-parse-limit-error))))
 
 (deftest-parametrize duplicate-key-defaults
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((text "{\"id\":1,\"id\":2}"))
       (ecase backend
-        (:jzon (ok (= 2 (gethash "id" (decode text)))))
+        ((:jzon :builtin) (ok (= 2 (gethash "id" (decode text)))))
         (:yason (ok (signals (decode text) 'json-parse-error))))
       (let ((json-protocol:*json-duplicate-keys* :first))
         (ok (= 1 (gethash "id" (decode text))))
@@ -416,7 +437,7 @@ implementation decides iteration order."
                      'json-parse-error))))))
 
 (deftest-parametrize decode-caller-limits
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((json (encode (%big-string 100))))
       (ok (string= (%big-string 100) (decode json :max-string-length 100)))

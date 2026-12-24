@@ -42,7 +42,7 @@
 ;;; #51: a number's exponent and length are bounded before any bignum.
 
 (deftest-parametrize decode-number-limits
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (dolist (input '("1e1000000000" "1e-1000000000" "[1e1000000000]"
                      "{\"a\":-2.5E+1000000000}"))
@@ -211,7 +211,7 @@
 ;;; exhausting the stack.
 
 (deftest-parametrize decode-depth-default
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (ok (integerp *json-max-depth*))
     (ok (eql 512 *json-max-depth*))
@@ -267,7 +267,7 @@
                               (loop while (serdes-protocol:parse-next-event p))))))))
 
 (deftest-parametrize decode-invalid-utf-8
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((e (%condition-of (lambda () (decode-octets (%invalid-utf-8))))))
       (ok (typep e 'json-parse-error))
@@ -275,4 +275,7 @@
     (ok (typep (%condition-of (lambda () (decode (%invalid-utf-8)))) 'json-parse-error))
     (let ((e (%condition-of (lambda () (decode "[1,")))))
       (ok (typep e 'json-parse-error))
-      (ok (json-error-cause e)))))
+      (unless (eq backend :builtin)
+        ;; A third-party backend's condition is the cause; the built-in
+        ;; backend has none to carry.
+        (ok (json-error-cause e))))))
