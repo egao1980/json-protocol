@@ -50,9 +50,6 @@
  (:system "datetime-protocol" :version "0.9.0" :index-digest
   "sha256:41b31df2d5356f9886db5f1b4df9654b9acf8801ed751c3c53e5d19c5304e7e5"
   :registry "https://ghcr.io")
- (:system "dissect" :version "1.0.0" :index-digest
-  "sha256:64c43441ed71b129ec7972e9f62279bfdb0c781a1c95441e781be98732ad9c6b"
-  :registry "https://ghcr.io")
  (:system "documentation-utils" :version "1.2.0" :index-digest
   "sha256:0523117faf38ab3937c0232840b5b45cdffb2b8f8a9858fc4492052ab681fd52"
   :registry "https://ghcr.io")
@@ -89,8 +86,11 @@
  (:system "quri" :version "0.8.0" :index-digest
   "sha256:5c4c0a9ff05ab4b0b4e487ece0087b65c200cf4eb965e9fcdbc307f15e191e5a"
   :registry "https://ghcr.io")
- (:system "rove" :version "0.13.3" :index-digest
-  "sha256:0091f1a087230a6e0b7f916c4a6305b4d601ed5ac44029f2b92a3eaed7a5b51e"
+ (:system "rove" :version "0.15.0" :index-digest
+  "sha256:838bc6e32533f8edb8c94ce711a228c09554e4ebce86301751c5d73857686679"
+  :registry "https://ghcr.io")
+ (:system "rove-fixtures" :version "0.1.1" :index-digest
+  "sha256:6627b521e7990301dd3d8b53e87a951f4b626e0c714807a03e3ef70eab9cb7b7"
   :registry "https://ghcr.io")
  (:system "secrets-protocol" :version "0.4.0" :index-digest
   "sha256:976e9283d81791cf376b86b9ce2683c2eec7cb05a95e63449afc7b3330073325"
@@ -131,6 +131,6 @@
   ("json-backend-yason.asd"
    "sha256:c2542ce3340f5840b35f32fff0493a3451eb82fb8a9a62511caa24cc93fcf9f5")
   ("json-protocol.asd"
-   "sha256:a834561379ed183de264c512b2fb947fa96cf902407bff6970732e19429d8dab")
+   "sha256:74b3ec033c0d624872bdb4d0cd1929537732115d0ef2ff4bac7aa86d8b784dae")
   ("qlfile"
    "sha256:f05f4fc4600f7fe917243856c4fbe5d5225c40afa2a224bc4dc5b22959e2d109")))

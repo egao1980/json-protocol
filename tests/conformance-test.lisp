@@ -6,14 +6,22 @@
 ;;;; order, never MAPHASH order. Plists are not objects in json-protocol (a
 ;;;; plist is a list, so it encodes as an array) and are not covered here.
 
-(defun %use-backend (name)
-  (ecase name
-    (:jzon (json-backend-jzon:use-jzon-backend))
-    (:yason (json-backend-yason:use-yason-backend))))
+(deffixture jzon-backend ()
+  "*JSON-BACKEND* is jzon for the test, as it was afterwards."
+  (let ((old *json-backend*))
+    (yield (json-backend-jzon:use-jzon-backend))
+    (setf *json-backend* old)))
+
+(deffixture yason-backend ()
+  "*JSON-BACKEND* is yason for the test, as it was afterwards."
+  (let ((old *json-backend*))
+    (yield (json-backend-yason:use-yason-backend))
+    (setf *json-backend* old)))
 
 (defmacro with-backend ((name) &body body)
-  `(unwind-protect (progn (%use-backend ,name) ,@body)
-     (json-backend-jzon:use-jzon-backend)))
+  "Run BODY with the backend NAME (:jzon or :yason) selected."
+  `(call-with-fixtures (list (ecase ,name (:jzon 'jzon-backend) (:yason 'yason-backend)))
+                       (lambda () ,@body)))
 
 (deftest-parametrize json-octets-always-utf-8
     ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
