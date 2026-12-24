@@ -41,6 +41,10 @@
            #:source-text
            #:float-special
            #:code-point<
-           #:write-json-string))
+           #:write-json-string
+           #:json-kind
+           #:json-member-name
+           #:json-members
+           #:do-json-members))
 
 (in-package #:json-protocol)

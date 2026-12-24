@@ -209,6 +209,48 @@ implementation decides iteration order."
                 do (push code bad)))
       (ok (null bad) (format nil "differ at ~{~x~^ ~}" (reverse bad))))))
 
+(defstruct %point x)
+
+(deftest json-kind-mapping
+  ;; #68: one mapping, read in this order.
+  (loop for (value kind) in `((:null :null) (t :true) (nil :false) ("s" :string)
+                              (#() :array) (,(make-hash-table) :object) (1 :number)
+                              (1.5d0 :number) (1/2 :number) (("a" . 1) nil)
+                              ((("a" . 1)) :object) (((:a . 1) ("b")) :object)
+                              ((1 2) :array) (((1 . 2)) :array) ((1 . 2) nil)
+                              (("a" . (1 . 2)) nil) (:foo nil) (bar nil) (#\a nil)
+                              (#c(1 2) nil) (,(make-%point) nil) (#2a((1)) nil))
+        do (ok (eq kind (json-kind value)) (format nil "~s is ~s" value kind)))
+  (ok (equal '(("b" . 1) ("a" . 2)) (json-members '((:b . 1) ("a" . 2) ("b" . 3)))))
+  (ok (equal '(("a" . 2) ("b" . 1)) (json-members '((:b . 1) ("a" . 2)) :sort-keys t)))
+  (let ((table (make-hash-table)))
+    (setf (gethash 10 table) :x (gethash 9 table) :y)
+    (ok (equal '(("10" . :x) ("9" . :y)) (json-members table))))
+  (ok (signals (json-member-name 1.5) 'json-encode-error))
+  (ok (equal '("b" "a")
+             (let ((names '()))
+               (do-json-members (name v '((:b . 1) (:a . 2)))
+                 (declare (ignore v))
+                 (push name names))
+               (nreverse names)))))
+
+(deftest writers-agree-on-the-mapping
+  ;; #68: jzon, yason and Python style write the mapping the same way.
+  ;; Values outside it still differ on jzon (#83).
+  (flet ((outcome (thunk)
+           (handler-case (funcall thunk)
+             (json-encode-error () :encode-error))))
+    (let ((table (make-hash-table)))
+      (setf (gethash 1 table) "one")
+      (dolist (value (list 1/2 table '(("a" . (1 2))) '((:b . 1) ("b" . 2)) '((1 2) #() (("x")))
+                           '(("k" . :null) ("t" . t) ("f"))))
+        (let ((jzon (outcome (lambda () (with-backend (:jzon) (encode value)))))
+              (yason (outcome (lambda () (with-backend (:yason) (encode value)))))
+              (python (outcome (lambda ()
+                                 (remove #\Space (encode value :style :python))))))
+          (ok (and (equal jzon yason) (equal jzon python))
+              (format nil "~s: ~s ~s ~s" value jzon yason python)))))))
+
 ;;;; Decode limits (#25). No limit by default: JSON-RPC peers (ACP, MCP)
 ;;;; carry whole files and tool results. jzon's own defaults (1 MiB strings,
 ;;;; depth 128) must not leak through. A caller-set limit signals

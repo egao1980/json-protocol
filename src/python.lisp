@@ -11,65 +11,6 @@
 ;;; repr (shortest round trip, 1e-05, 1e+16, -0.0), NaN / Infinity when
 ;;; ALLOW-NAN, \uXXXX in lowercase hex with surrogate pairs above the BMP.
 
-(defun %py-key (key)
-  "JSON member name for KEY: a string as is, a symbol downcased, an integer
-in decimal (as json.dumps does for int keys)."
-  (typecase key
-    (string key)
-    (symbol (string-downcase (symbol-name key)))
-    (integer (format nil "~D" key))
-    (t (error 'json-encode-error
-              :message (format nil "object key ~s is not a string, symbol or integer"
-                               key)))))
-
-(defun %py-alist-p (value)
-  "True when VALUE is a non-empty alist whose keys are strings or symbols:
-the same test the backends use to tell an object from an array."
-  (and (consp value)
-       (every (lambda (c)
-                (and (consp c) (or (stringp (car c)) (symbolp (car c)))))
-              value)))
-
-(defun code-point< (a b)
-  "STRING< by code point, as Python sorts str and JSON objects sort their
-members on every backend. Where strings are UTF-16 (ABCL) a surrogate pair
-counts as its code point, so it sorts after U+E000-U+FFFF."
-  (if (> char-code-limit #x10000)
-      (and (string< a b) t)
-      (let ((x (encoding-protocol:string-code-points a))
-            (y (encoding-protocol:string-code-points b)))
-        (loop
-          (cond ((null x) (return (not (null y))))
-                ((null y) (return nil))
-                ((/= (car x) (car y)) (return (< (car x) (car y)))))
-          (pop x)
-          (pop y)))))
-
-(defun %py-members (value sort-keys)
-  "Members of object VALUE as (key-string . value): an alist in order with
-the first occurrence of a key kept, a hash-table in code point key order
-(colliding keys signal JSON-ENCODE-ERROR). SORT-KEYS sorts by code point."
-  (let ((members '()))
-    (if (hash-table-p value)
-        (progn
-          (maphash (lambda (k v) (push (cons (%py-key k) v) members)) value)
-          (setf members (sort members #'code-point< :key #'car))
-          (loop for (a b) on members
-                when (and b (string= (car a) (car b)))
-                  do (error 'json-encode-error
-                            :message (format nil "hash-table keys collide on member ~s"
-                                             (car a)))))
-        (let ((seen (make-hash-table :test #'equal)))
-          (loop for (k . v) in value
-                for key = (%py-key k)
-                unless (gethash key seen)
-                  do (setf (gethash key seen) t)
-                     (push (cons key v) members))
-          (setf members (nreverse members))
-          (when sort-keys
-            (setf members (stable-sort members #'code-point< :key #'car)))))
-    members))
-
 (defun float-special (x)
   "NIL for a finite float X, else :NAN, :INFINITY or :-INFINITY. JSON has
 no text for the last three: backends signal JSON-ENCODE-ERROR for them."
@@ -258,23 +199,24 @@ JSON-ENCODE-ERROR with a USE-VALUE restart to write another value instead."
                                   (list (eval (read *query-io*))))
                    replacement)))
              (emit (v level)
-               (cond ((eq v :null) (write-string "null" stream))
-                     ((eq v t) (write-string "true" stream))
-                     ((null v) (write-string "false" stream))
-                     ((stringp v) (write-json-string v stream :ensure-ascii ensure-ascii))
-                     ((integerp v) (format stream "~D" v))
-                     ((floatp v) (%py-write-float v stream allow-nan))
-                     ((rationalp v) (%py-write-float (coerce v 'double-float)
-                                                     stream allow-nan))
-                     ((or (hash-table-p v) (%py-alist-p v))
-                      (container #\{ #\} (%py-members v sort-keys) level
-                                 (lambda (member)
-                                   (write-json-string (car member) stream :ensure-ascii ensure-ascii)
-                                   (write-string key-separator stream)
-                                   (emit (cdr member) (1+ level)))))
-                     ((or (consp v) (vectorp v))
-                      (container #\[ #\] (coerce v 'list) level
-                                 (lambda (x) (emit x (1+ level)))))
-                     (t (emit (unsupported v) level)))))
+               (ecase (json-kind v)
+                 (:null (write-string "null" stream))
+                 (:true (write-string "true" stream))
+                 (:false (write-string "false" stream))
+                 (:string (write-json-string v stream :ensure-ascii ensure-ascii))
+                 (:number (if (integerp v)
+                              (format stream "~D" v)
+                              (%py-write-float (if (floatp v) v (coerce v 'double-float))
+                                               stream allow-nan)))
+                 (:object
+                  (container #\{ #\} (json-members v :sort-keys sort-keys) level
+                             (lambda (member)
+                               (write-json-string (car member) stream :ensure-ascii ensure-ascii)
+                               (write-string key-separator stream)
+                               (emit (cdr member) (1+ level)))))
+                 (:array
+                  (container #\[ #\] (coerce v 'list) level
+                             (lambda (x) (emit x (1+ level)))))
+                 ((nil) (emit (unsupported v) level)))))
       (emit value 0)
       (values))))
