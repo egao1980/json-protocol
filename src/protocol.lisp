@@ -25,7 +25,9 @@
 ;;; default, the same on every backend and style; callers add methods.
 
 (defvar *json-backend* nil
-  "Current JSON backend object (satisfies BACKEND-ENCODE / BACKEND-DECODE).")
+  "Current JSON backend object (satisfies BACKEND-ENCODE / BACKEND-DECODE).
+NIL: ENCODE and DECODE use the built-in backend (BUILTIN-BACKEND) and leave
+this variable NIL.")
 
 (defvar *json-max-string-length* nil
   "Longest string (key or value, in characters) DECODE accepts, or NIL for no
@@ -49,6 +51,23 @@ larger ones would build a huge bignum first.")
 
 (defclass json-backend () ()
   (:documentation "Base class for json-protocol backends."))
+
+(defclass builtin-backend (json-backend) ()
+  (:documentation "json-protocol's own JSON reader and writer, with no dependency. The
+backend ENCODE and DECODE use while *JSON-BACKEND* is NIL. jzon is its
+reference for every value, text and condition kind. No state."))
+
+(defun make-builtin-backend ()
+  "A fresh BUILTIN-BACKEND."
+  (make-instance 'builtin-backend))
+
+(defvar *builtin-backend* (make-builtin-backend)
+  "The backend ENCODE and DECODE use while *JSON-BACKEND* is NIL.")
+
+(declaim (inline %backend))
+(defun %backend ()
+  "The backend ENCODE and DECODE use: *JSON-BACKEND*, or the built-in one."
+  (or *json-backend* *builtin-backend*))
 
 (defgeneric backend-encode (backend value &key stream)
   (:documentation "Encode VALUE to JSON string, or write to STREAM when non-nil.
@@ -303,7 +322,8 @@ encodes as an object in alist order (first occurrence of a duplicate key
 wins), nested alists included; a hash-table encodes in code point order of
 its keys (CODE-POINT<), never MAPHASH order.
 
-STYLE :COMPACT writes compact output via *JSON-BACKEND*. STYLE :PYTHON uses
+STYLE :COMPACT writes compact output via *JSON-BACKEND*, or the built-in
+backend while it is NIL (no backend system needs loading). STYLE :PYTHON uses
 WRITE-PYTHON-JSON on every backend. Lone surrogates are escaped even with
 ENSURE-ASCII NIL. The Python options take json.dumps's defaults: INDENT,
 ITEM-SEPARATOR / KEY-SEPARATOR (\", \" and \": \"; \",\" with INDENT),
@@ -326,11 +346,7 @@ signals JSON-ENCODE-ERROR. transformers' tojson is
                         (loop for (key option) on options by #'cddr
                               unless (member key '(:stream :style))
                                 collect key and collect option))
-                 (progn
-                   (unless *json-backend*
-                     (error 'json-encode-error
-                            :message "*json-backend* is unbound — load json-backend-jzon"))
-                   (backend-encode *json-backend* value :stream s)))))
+                 (backend-encode (%backend) value :stream s))))
       (if stream
           (progn (run stream) (values))
           (with-output-to-string (s) (run s))))))
@@ -341,13 +357,16 @@ signals JSON-ENCODE-ERROR. transformers' tojson is
                         (duplicate-keys *json-duplicate-keys*)
                         partial)
   "Decode SOURCE (string, UTF-8 octet vector or character stream) via
-*JSON-BACKEND*. MAX-STRING-LENGTH, MAX-DEPTH and MAX-NUMBER-LENGTH default to
+*JSON-BACKEND*, or the built-in backend while it is NIL (no backend system
+needs loading; *JSON-BACKEND* stays NIL). MAX-STRING-LENGTH, MAX-DEPTH and
+MAX-NUMBER-LENGTH default to
 *JSON-MAX-STRING-LENGTH* (NIL: no limit), *JSON-MAX-DEPTH* (512) and
 *JSON-MAX-NUMBER-LENGTH* (4300); input past one signals
 JSON-PARSE-LIMIT-ERROR. Depth and numbers are checked before the backend
 parses. Malformed text signals JSON-SYNTAX-ERROR on every backend (#93):
 position, line, column and eof-p of the cut, the backend's condition as
-cause; when a value began, restart SERDES-PROTOCOL:CLOSE-DOCUMENT returns
+cause (NIL for the built-in backend); when a value began, restart
+SERDES-PROTOCOL:CLOSE-DOCUMENT returns
 the text closed at the cut (open strings and collections closed, a trailing
 comma, a key with no value, a half literal or number dropped). Other parse
 failures, including invalid UTF-8, signal JSON-PARSE-ERROR; octets cut
@@ -357,13 +376,12 @@ duplicate names and text where nothing began still signal. PARTIAL NIL
 (default): one value. DUPLICATE-KEYS defaults to *JSON-DUPLICATE-KEYS*.
 For repeated names in the same object, :FIRST or :LAST keeps that value,
 :ERROR signals JSON-DUPLICATE-NAME-ERROR and :BACKEND uses the parser's
-default. Names are case sensitive and compared after decoding escapes."
+default (:LAST for jzon and the built-in backend). Names are case sensitive
+and compared after decoding escapes."
   (%check-duplicate-keys duplicate-keys)
   (check-type max-string-length (or null (integer 0)))
   (check-type max-depth (or null (integer 0)))
   (check-type max-number-length (or null (integer 0)))
-  (unless *json-backend*
-    (error 'json-parse-error :message "*json-backend* is unbound — load json-backend-jzon"))
   (let ((keys (list :duplicate-keys duplicate-keys
                     :max-string-length max-string-length :max-depth max-depth)))
     (multiple-value-bind (text truncated) (%partial-source-text source)
@@ -371,7 +389,9 @@ default. Names are case sensitive and compared after decoding escapes."
           (%close-text text truncated keys
                        :max-depth max-depth :max-number-length max-number-length)
         (flet ((value (text)
-                 (values (apply #'backend-decode *json-backend* text keys))))
+                 ;; A backend that reads numbers itself takes the limit from here.
+                 (let ((*json-max-number-length* max-number-length))
+                   (values (apply #'backend-decode (%backend) text keys)))))
           (cond ((null incomplete) (if partial (values (value text) nil) (value text)))
                 ((null closed) (error incomplete)) ; nothing began: no restart
                 (partial (values (value closed) incomplete))
