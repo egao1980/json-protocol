@@ -76,6 +76,27 @@
     (ok (equalp (encoding-protocol:encode "[\"é\"]")
                 (encode-to-octets #("é") :ensure-ascii nil)))))
 
+(deftest-parametrize encode-style-choice
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  ;; #69: an explicit :compact is compact or an error, never Python style.
+  (with-backend (backend)
+    (ok (string= "[1,2]" (encode #(1 2) :style :compact)))
+    (ok (string= "[1, 2]" (encode #(1 2) :sort-keys nil)) "no :style + option: Python")
+    (dolist (option '((:indent 2) (:item-separator ",") (:key-separator ":")
+                      (:ensure-ascii nil) (:sort-keys t) (:allow-nan nil)))
+      (ok (signals (apply #'encode #(1) :style :compact option) 'json-encode-error)
+          (format nil ":compact with ~s" (first option)))
+      (ok (signals (apply #'encode-to-octets #(1) :style :compact option) 'json-encode-error)
+          (format nil "octets :compact with ~s" (first option))))
+    (ok (signals (encode #(1) :style :pretty) 'type-error))
+    (ok (signals (eval '(encode 1 :false-nil t)) 'program-error) ":false-nil is gone")
+    ;; With STREAM both styles write and return no values.
+    (dolist (options '(() (:style :compact) (:style :python) (:indent 2)))
+      (let ((values :unset))
+        (with-output-to-string (s)
+          (setf values (multiple-value-list (apply #'encode #(1) :stream s options))))
+        (ok (null values) (format nil "no values with ~s" options))))))
+
 (deftest python-style-errors
   (let ((ht (make-hash-table :test #'equal)))
     (setf (gethash "a" ht) 1 (gethash :a ht) 2)

@@ -1,5 +1,5 @@
 (defsystem "json-protocol"
-  :version "0.10.1"
+  :version "0.11.0"
   :description "CLOS JSON encode/decode protocol for cl-stack (RFC 8259); implements serdes-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
