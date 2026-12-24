@@ -164,6 +164,20 @@ implementation decides iteration order."
       (setf (gethash "a" clash) 1 (gethash :a clash) 2)
       (ok (signals (encode clash) 'json-encode-error)))))
 
+(deftest-parametrize hash-table-keys-by-code-point
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  ;; #71: U+FFFD sorts before U+1F600 on every Lisp, UTF-16 strings (ABCL)
+  ;; included, where the surrogate pair would sort first by code unit.
+  (with-backend (backend)
+    (let ((table (make-hash-table :test #'equal))
+          (replacement (string (code-char #xFFFD)))
+          (emoji (encoding-protocol:code-point-string #x1F600)))
+      (setf (gethash emoji table) 2
+            (gethash replacement table) 1)
+      (ok (string= (encode `((,replacement . 1) (,emoji . 2))) (encode table)))
+      (ok (code-point< replacement emoji))
+      (ok (not (code-point< emoji replacement))))))
+
 ;;;; Decode limits (#25). No limit by default: JSON-RPC peers (ACP, MCP)
 ;;;; carry whole files and tool results. jzon's own defaults (1 MiB strings,
 ;;;; depth 128) must not leak through. A caller-set limit signals

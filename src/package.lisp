@@ -39,6 +39,7 @@
            #:translate-json-error
            #:with-json-translation
            #:source-text
-           #:float-special))
+           #:float-special
+           #:code-point<))
 
 (in-package #:json-protocol)
