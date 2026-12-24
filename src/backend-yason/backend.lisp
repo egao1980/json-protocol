@@ -41,12 +41,13 @@ cannot handle; only those signalled inside FORM become JSON-ENCODE-ERRORs."
         (t value)))
 
 (defun %sorted-members (table)
-  "Members of hash-table TABLE as (key-string . value), sorted by STRING< on
-the key strings, so output never depends on MAPHASH order. Two keys naming
-the same member (:a and \"a\") signal JSON-ENCODE-ERROR."
+  "Members of hash-table TABLE as (key-string . value), sorted by code point
+on the key strings (CODE-POINT<), so output never depends on MAPHASH order or
+on the Lisp's string representation. Two keys naming the same member (:a and
+\"a\") signal JSON-ENCODE-ERROR."
   (let ((members '()))
     (maphash (lambda (k v) (push (cons (%object-key k) v) members)) table)
-    (setf members (sort members #'string< :key #'car))
+    (setf members (sort members #'code-point< :key #'car))
     (loop for (a b) on members
           when (and b (string= (car a) (car b)))
             do (error 'json-encode-error

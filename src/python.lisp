@@ -30,9 +30,10 @@ the same test the backends use to tell an object from an array."
                 (and (consp c) (or (stringp (car c)) (symbolp (car c)))))
               value)))
 
-(defun %code-point< (a b)
-  "STRING< by code point, as Python sorts str. Where strings are UTF-16 (ABCL)
-a surrogate pair counts as its code point, so it sorts after U+E000-U+FFFF."
+(defun code-point< (a b)
+  "STRING< by code point, as Python sorts str and JSON objects sort their
+members on every backend. Where strings are UTF-16 (ABCL) a surrogate pair
+counts as its code point, so it sorts after U+E000-U+FFFF."
   (if (> char-code-limit #x10000)
       (and (string< a b) t)
       (let ((x (encoding-protocol:string-code-points a))
@@ -52,7 +53,7 @@ the first occurrence of a key kept, a hash-table in code point key order
     (if (hash-table-p value)
         (progn
           (maphash (lambda (k v) (push (cons (%py-key k) v) members)) value)
-          (setf members (sort members #'%code-point< :key #'car))
+          (setf members (sort members #'code-point< :key #'car))
           (loop for (a b) on members
                 when (and b (string= (car a) (car b)))
                   do (error 'json-encode-error
@@ -66,7 +67,7 @@ the first occurrence of a key kept, a hash-table in code point key order
                      (push (cons key v) members))
           (setf members (nreverse members))
           (when sort-keys
-            (setf members (stable-sort members #'%code-point< :key #'car)))))
+            (setf members (stable-sort members #'code-point< :key #'car)))))
     members))
 
 (defun float-special (x)

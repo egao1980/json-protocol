@@ -23,12 +23,13 @@ downcased (:foo-bar → \"foo-bar\")."
               value)))
 
 (defun %sorted-members (table)
-  "Members of hash-table TABLE as (key-string . value), sorted by STRING< on
-the key strings, so output never depends on MAPHASH order. Two keys naming
-the same member (:a and \"a\") signal JSON-ENCODE-ERROR."
+  "Members of hash-table TABLE as (key-string . value), sorted by code point
+on the key strings (CODE-POINT<), so output never depends on MAPHASH order or
+on the Lisp's string representation. Two keys naming the same member (:a and
+\"a\") signal JSON-ENCODE-ERROR."
   (let ((members '()))
     (maphash (lambda (k v) (push (cons (%object-key k) v) members)) table)
-    (setf members (sort members #'string< :key #'car))
+    (setf members (sort members #'code-point< :key #'car))
     (loop for (a b) on members
           when (and b (string= (car a) (car b)))
             do (error 'json-encode-error
@@ -39,7 +40,8 @@ the same member (:a and \"a\") signal JSON-ENCODE-ERROR."
 (defun %write (writer value)
   "Write VALUE with jzon WRITER per the json-protocol mapping. An alist is
 written as an object in alist order (first occurrence of a key wins); a
-hash-table in sorted key order (STRING<). Nothing goes through an intermediate hash-table."
+hash-table in code point order of its keys (CODE-POINT<). Nothing goes
+through an intermediate hash-table."
   (cond
     ((eq value :null) (com.inuoe.jzon:write-value writer 'null))
     ((null value) (com.inuoe.jzon:write-value writer nil))

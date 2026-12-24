@@ -14,9 +14,9 @@
 ;;;                Keys are strings (as is) or symbols (downcased). On a
 ;;;                duplicate key the first occurrence wins and later ones are
 ;;;                dropped (ASSOC semantics).
-;;;   hash-table → unordered input: members in sorted key order (STRING< on
-;;;                the key strings), never MAPHASH order. Two keys that name
-;;;                the same member (:a and "a") signal JSON-ENCODE-ERROR.
+;;;   hash-table → unordered input: members in code point order of the key
+;;;                strings (CODE-POINT<), never MAPHASH order. Two keys that
+;;;                name the same member (:a and "a") signal JSON-ENCODE-ERROR.
 ;;;   plist      → not an object: a plist is a list, so it encodes as an array.
 ;;; Output is compact: no whitespace between tokens. ENCODE :STYLE :PYTHON
 ;;; writes json.dumps output instead (python.lisp).
@@ -52,8 +52,8 @@ larger ones would build a huge bignum first.")
    Lisp NIL is JSON false, :NULL is JSON null.
    Methods must write alist members in alist order (first occurrence of a
    duplicate key wins), without passing them through a hash-table, write
-   hash-table members sorted by STRING< on the key strings, and emit compact
-   output. See ENCODE."))
+   hash-table members sorted by CODE-POINT< on the key strings, and emit
+   compact output. See ENCODE."))
 
 (defvar *json-duplicate-keys* :backend
   "Default treatment of repeated object names in DECODE, DECODE-OCTETS and
@@ -339,8 +339,8 @@ UTF-8 and stream errors signal JSON-PARSE-ERROR."
   "Encode VALUE. Returns a string unless STREAM is given.
 Encoding is deterministic on every backend and implementation: an alist
 encodes as an object in alist order (first occurrence of a duplicate key
-wins), nested alists included; a hash-table encodes in sorted key order
-(STRING<), never MAPHASH order.
+wins), nested alists included; a hash-table encodes in code point order of
+its keys (CODE-POINT<), never MAPHASH order.
 
 STYLE :COMPACT (the default) writes compact output via *JSON-BACKEND*.
 STYLE :PYTHON uses WRITE-PYTHON-JSON on every backend. Lone surrogates

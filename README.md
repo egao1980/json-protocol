@@ -68,7 +68,7 @@ Value mapping: objects → string-key hash-tables; arrays → vectors; `null` �
 **Deterministic encoding (every backend and implementation):** the same value always encodes to the same bytes, so output can feed content hashes, prompt-cache prefixes and golden files.
 
 - An alist (ordered input) keeps its order, nested alists included. On a duplicate key the first occurrence wins (`assoc` semantics).
-- A hash-table (unordered input) encodes with its keys sorted by `string<`, never in `maphash` order. Keys that name the same member (`:a` and `"a"`) signal `json-encode-error`.
+- A hash-table (unordered input) encodes with its keys sorted by code point (`code-point<`, 0.9.0), never in `maphash` order; on a Lisp with UTF-16 strings (ABCL) a key past U+FFFF still sorts after U+E000–U+FFFF. Keys that name the same member (`:a` and `"a"`) signal `json-encode-error`.
 - A plist is a list, so it encodes as an array, not an object.
 - Output is compact (no whitespace).
 
