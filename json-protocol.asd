@@ -1,9 +1,10 @@
 (defsystem "json-protocol"
-  :version "0.15.0"
+  :version "0.16.0"
   :description "CLOS JSON encode/decode protocol for cl-stack (RFC 8259); implements serdes-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "encoding-protocol" "0.12.0") "serdes-protocol" "trivial-gray-streams" "closer-mop" "uiop")
+  :depends-on ((:version "encoding-protocol" "0.12.0") (:version "serdes-protocol" "0.6.0")
+               "trivial-gray-streams" "closer-mop" "uiop")
   ;; :provides: the backends in this checkout are their own packages.
   :properties (:cl-repo (:provides ("json-protocol")
                          :ci (:with ("json-backend-jzon" "json-backend-yason"))))
@@ -14,6 +15,7 @@
                (:file "mapping")
                (:file "python")
                (:file "protocol")
+               (:file "partial")
                (:file "serdes"))
   :in-order-to ((test-op (test-op "json-protocol/tests"))))
 
@@ -27,7 +29,7 @@
 
 (defsystem "json-protocol/tests"
   :depends-on ("json-protocol" "json-protocol/http" "json-backend-jzon" "json-backend-yason"
-               (:version "serdes-protocol" "0.4.0") (:version "rove" "0.15.0") "rove-fixtures")
+               (:version "serdes-protocol" "0.6.0") (:version "rove" "0.15.0") "rove-fixtures")
   :pathname "tests"
   :serial t
   :components ((:file "package")
@@ -49,5 +51,5 @@
                (:static-file "partial-reference.sexp")
                (:file "partial-test"))
   :perform (test-op (o c)
-             (unless (symbol-call :rove :run c)
-               (error "tests failed for ~A" (component-name c)))))
+                    (unless (symbol-call :rove :run c)
+                      (error "tests failed for ~A" (component-name c)))))

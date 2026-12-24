@@ -338,29 +338,47 @@ signals JSON-ENCODE-ERROR. transformers' tojson is
 (defun decode (source &key (max-string-length *json-max-string-length*)
                         (max-depth *json-max-depth*)
                         (max-number-length *json-max-number-length*)
-                        (duplicate-keys *json-duplicate-keys*))
+                        (duplicate-keys *json-duplicate-keys*)
+                        partial)
   "Decode SOURCE (string, UTF-8 octet vector or character stream) via
 *JSON-BACKEND*. MAX-STRING-LENGTH, MAX-DEPTH and MAX-NUMBER-LENGTH default to
 *JSON-MAX-STRING-LENGTH* (NIL: no limit), *JSON-MAX-DEPTH* (512) and
 *JSON-MAX-NUMBER-LENGTH* (4300); input past one signals
 JSON-PARSE-LIMIT-ERROR. Depth and numbers are checked before the backend
-parses (CHECK-SOURCE-LIMITS). Other parse failures, including invalid UTF-8,
-signal JSON-PARSE-ERROR. DUPLICATE-KEYS defaults to *JSON-DUPLICATE-KEYS*.
+parses. Malformed text signals JSON-SYNTAX-ERROR on every backend (#93):
+position, line, column and eof-p of the cut, the backend's condition as
+cause; when a value began, restart SERDES-PROTOCOL:CLOSE-DOCUMENT returns
+the text closed at the cut (open strings and collections closed, a trailing
+comma, a key with no value, a half literal or number dropped). Other parse
+failures, including invalid UTF-8, signal JSON-PARSE-ERROR; octets cut
+inside a UTF-8 sequence are a truncation. PARTIAL true: returns (values
+VALUE INCOMPLETE), INCOMPLETE the closed JSON-SYNTAX-ERROR or NIL; limits,
+duplicate names and text where nothing began still signal. PARTIAL NIL
+(default): one value. DUPLICATE-KEYS defaults to *JSON-DUPLICATE-KEYS*.
 For repeated names in the same object, :FIRST or :LAST keeps that value,
-:ERROR signals JSON-PARSE-ERROR and :BACKEND uses the parser's default.
-Names are case sensitive and compared after decoding escapes."
+:ERROR signals JSON-DUPLICATE-NAME-ERROR and :BACKEND uses the parser's
+default. Names are case sensitive and compared after decoding escapes."
   (%check-duplicate-keys duplicate-keys)
   (check-type max-string-length (or null (integer 0)))
   (check-type max-depth (or null (integer 0)))
   (check-type max-number-length (or null (integer 0)))
   (unless *json-backend*
     (error 'json-parse-error :message "*json-backend* is unbound — load json-backend-jzon"))
-  (let ((text (source-text source)))
-    (check-source-limits text :max-depth max-depth
-                              :max-number-length max-number-length)
-    (backend-decode *json-backend* text
-                    :duplicate-keys duplicate-keys
+  (let ((keys (list :duplicate-keys duplicate-keys
                     :max-string-length max-string-length :max-depth max-depth)))
+    (multiple-value-bind (text truncated) (%partial-source-text source)
+      (multiple-value-bind (closed incomplete)
+          (%close-text text truncated keys
+                       :max-depth max-depth :max-number-length max-number-length)
+        (flet ((value (text)
+                 (values (apply #'backend-decode *json-backend* text keys))))
+          (cond ((null incomplete) (if partial (values (value text) nil) (value text)))
+                ((null closed) (error incomplete)) ; nothing began: no restart
+                (partial (values (value closed) incomplete))
+                (t (restart-case (error incomplete)
+                     (serdes-protocol:close-document ()
+                       :report "Close the open strings and collections at the cut; return what was read."
+                       (value closed))))))))))
 
 (defun encode-to-octets (value &rest options
                          &key style indent item-separator key-separator
@@ -373,9 +391,11 @@ Names are case sensitive and compared after decoding escapes."
 (defun decode-octets (octets &key (max-string-length *json-max-string-length*)
                                (max-depth *json-max-depth*)
                                (max-number-length *json-max-number-length*)
-                               (duplicate-keys *json-duplicate-keys*))
-  "DECODE UTF-8 OCTETS. Invalid UTF-8 signals JSON-PARSE-ERROR."
-  (decode (%octets-text octets)
+                               (duplicate-keys *json-duplicate-keys*)
+                               partial)
+  "DECODE UTF-8 OCTETS. Invalid UTF-8 signals JSON-PARSE-ERROR; octets that
+end inside a UTF-8 sequence are a truncation (JSON-SYNTAX-ERROR, eof-p)."
+  (decode (if (stringp octets) (%octets-text octets) octets)
           :duplicate-keys duplicate-keys
           :max-string-length max-string-length :max-depth max-depth
-          :max-number-length max-number-length))
+          :max-number-length max-number-length :partial partial))

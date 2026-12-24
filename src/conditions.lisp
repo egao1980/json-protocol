@@ -37,6 +37,21 @@ JSON-LIMIT-ERROR."))
              (format s "Duplicate JSON name ~a" (json-duplicate-name-error-name c))))
   (:documentation "An object repeats a member name under :DUPLICATE-KEYS :ERROR."))
 
+(define-condition json-syntax-error (json-parse-error serdes-protocol:serdes-syntax-error) ()
+  (:report (lambda (c s)
+             (format s "JSON syntax error at position ~d (line ~d, column ~d)~:[~;, end of input~]~@[: ~a~]"
+                     (serdes-protocol:serdes-parse-error-position c)
+                     (serdes-protocol:serdes-parse-error-line c)
+                     (serdes-protocol:serdes-parse-error-column c)
+                     (serdes-protocol:serdes-syntax-error-eof-p c)
+                     (%json-error-message c))))
+  (:documentation "Malformed JSON text (#93): DECODE and DECODE-OCTETS signal it on every
+backend. Readers are serdes-protocol's: SERDES-PARSE-ERROR-POSITION (0-based
+characters into the decoded text), -LINE (1-based), -COLUMN (0-based),
+SERDES-SYNTAX-ERROR-EOF-P. JSON-ERROR-CAUSE and SERDES-ERROR-CAUSE give the
+backend's own condition, or NIL when the backend signalled none. Strict DECODE
+offers SERDES-PROTOCOL:CLOSE-DOCUMENT with it when a value began."))
+
 (define-condition json-datum-error (json-encode-error)
   ((datum :initarg :datum :reader json-error-datum
           :documentation "The value or key ENCODE could not write."))
