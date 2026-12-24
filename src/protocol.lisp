@@ -20,6 +20,9 @@
 ;;;   plist      → not an object: a plist is a list, so it encodes as an array.
 ;;; Output is compact: no whitespace between tokens. ENCODE :STYLE :PYTHON
 ;;; writes json.dumps output instead (python.lisp).
+;;; Any other value (symbols, characters, structures, objects, ...) is
+;;; written as its JSON-VALUE (mapping.lisp, #83): jzon's output is the
+;;; default, the same on every backend and style; callers add methods.
 
 (defvar *json-backend* nil
   "Current JSON backend object (satisfies BACKEND-ENCODE / BACKEND-DECODE).")

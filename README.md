@@ -32,9 +32,10 @@ For example, use
 `(stack-json:decode text :duplicate-keys :error)` to require unique names.
 Backends store members through `store-member`.
 
-**Encode errors** (0.13.0): a value outside the mapping signals
-`json-unsupported-value-error` (`json-error-datum`) with a `use-value`
-restart, on yason and in Python style (jzon: #83). A bad or colliding
+**Encode errors** (0.13.0; 0.14.0 on every backend): a value with no
+mapping (see below) signals `json-unsupported-value-error`
+(`json-error-datum`) with a `use-value` restart, on jzon, yason and in
+Python style. A bad or colliding
 object key signals `json-key-error` (`json-error-datum`,
 `json-key-error-collision-p`). `json-error-message` falls back to the
 condition's report.
@@ -81,7 +82,7 @@ Value mapping: objects → string-key hash-tables; arrays → vectors; `null` �
 - An alist (ordered input) keeps its order, nested alists included. On a duplicate key the first occurrence wins (`assoc` semantics).
 - A hash-table (unordered input) encodes with its keys sorted by code point (`code-point<`, 0.9.0), never in `maphash` order; on a Lisp with UTF-16 strings (ABCL) a key past U+FFFF still sorts after U+E000–U+FFFF. Keys that name the same member (`:a` and `"a"`) signal `json-encode-error`.
 - A plist is a list, so it encodes as an array, not an object.
-- One mapping for every writer (`json-protocol` 0.12.0, backends 0.10.0 / 0.11.0): `json-kind` says what a value is (`:null :true :false :string :number :object :array`, or NIL outside the mapping), `json-members` / `do-json-members` give an object's members, `json-member-name` a key's name (string, downcased symbol, or an integer in decimal: integer hash-table keys now encode on every backend). Backend authors use these; a dotted list is outside the mapping. jzon still writes values outside it its own way (#83).
+- One mapping for every writer (`json-protocol` 0.12.0, backends 0.10.0 / 0.11.0): `json-kind` says what a value is (`:null :true :false :string :number :object :array`, or NIL outside the mapping), `json-members` / `do-json-members` give an object's members, `json-member-name` a key's name (string, downcased symbol, or an integer in decimal: integer hash-table keys now encode on every backend). Backend authors use these, and write every value through `with-json-value` / `call-with-json-value` (0.14.0).
 - Output is compact (no whitespace).
 - Strings are written by `write-json-string` (`json-protocol` 0.10.0, `json-backend-yason` 0.10.0): a character past U+FFFF is raw UTF-8 on every backend, as `JSON.stringify` writes it; control characters and lone surrogates are `\uXXXX`.
 
@@ -89,6 +90,51 @@ Value mapping: objects → string-key hash-tables; arrays → vectors; `null` �
 (json-protocol:encode '(("z" . 1) ("a" . (("y" . 2) ("b" . 3))) ("z" . 9)))
 ;; => "{\"z\":1,\"a\":{\"y\":2,\"b\":3}}"
 ```
+
+### Values outside the mapping (0.14.0, #83)
+
+Every other value is written as its `json-value`, a generic function in
+the protocol. The default methods give what jzon wrote for them, and
+jzon, yason and `:style :python` all go through it, so the bytes are the
+same everywhere.
+
+| Value | Written as | Example |
+|-------|------------|---------|
+| `cl:null` | null | `null` |
+| other symbol | its name, case kept, package dropped | `:foo` → `"FOO"`, `'\|camelCase\|` → `"camelCase"` |
+| character | one-character string | `#\a` → `"a"` |
+| pathname | native namestring | `#p"a b.txt"` → `"a b.txt"` |
+| array of rank 0 or ≥ 2 | nested arrays | `#2A((1 2) (3 4))` → `[[1,2],[3,4]]` |
+| structure, standard object | object of its bound slots | `{"x":1,"y":null}` |
+| complex, dotted list, function, anything else | `json-unsupported-value-error`, `use-value` restart | |
+
+Objects: bound slots only, in `closer-mop:class-slots` order (inherited
+slots first on SBCL and CCL). The member name is the slot name, downcased
+unless it has a lower-case letter. A slot holding NIL writes `false` when
+its `:type` is `boolean`, `[]` when `list`, else `null`. No bound slots:
+`{}`. Slot values go through the mapping like any other value (an alist
+slot is an object). An object that contains itself signals
+`json-circular-value-error` (a `json-unsupported-value-error`, same
+restart).
+
+Changes for jzon callers: complex numbers and functions were `{}`, dotted
+lists a `type-error`; values in slots were written by jzon's own rules
+(alists failed, hash-tables in `maphash` order). Values that worked before
+encode as before.
+
+Specialise `json-value` for your own classes, or to change a kind:
+
+```lisp
+(defmethod json-protocol:json-value ((m money))
+  `(("amount" . ,(money-text m)) ("currency" . ,(money-currency m))))
+
+(defmethod json-protocol:json-value ((s symbol)) ; keywords as lower case
+  (string-downcase (symbol-name s)))
+```
+
+A method may return any value; one still outside the mapping goes through
+`json-value` again. Returning the object itself maps it to nothing.
+`call-next-method` gives the default (for an object, its slot alist).
 
 **Python `json.dumps` output (`:style :python`):** Both backends use `write-python-json`. Starting in `json-protocol` 0.3.3, `:ensure-ascii nil` leaves ordinary Unicode characters intact and still escapes lone surrogates as `\uXXXX` in keys and values so the output remains valid UTF-8. Options take `json.dumps` defaults. With no `:style`, any of them selects the Python style; with an explicit `:style :compact` one of them signals `json-encode-error` (0.11.0; `:false-nil` is gone too). With `:stream`, `encode` writes and returns no values in both styles. The options: `:indent` (NIL, an integer or a string), `:item-separator` / `:key-separator` (`", "` and `": "`; `","` with `:indent`), `:ensure-ascii` (T; `\uXXXX`, surrogate pairs above the BMP), `:sort-keys` (code point order), `:allow-nan` (T: `NaN`, `Infinity`). Floats print as Python's `repr` (`1.0`, `1e-05`, `1e+16`, `-0.0`). `encode-to-octets` takes the same options. Tests compare against frozen `json.dumps` output (`tools/gen-python-dumps.py`).
 

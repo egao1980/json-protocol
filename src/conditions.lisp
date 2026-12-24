@@ -44,7 +44,8 @@ JSON-LIMIT-ERROR."))
 
 (define-condition json-unsupported-value-error (json-datum-error) ()
   (:report (lambda (c s) (format s "cannot encode ~s as JSON" (json-error-datum c))))
-  (:documentation "A value outside the Lisp -> JSON mapping (JSON-KIND NIL)."))
+  (:documentation "A value with no mapping: JSON-KIND is NIL and no JSON-VALUE
+method gives a value in its place."))
 
 (define-condition json-key-error (json-datum-error)
   ((collision :initarg :collision :initform nil :reader json-key-error-collision-p
@@ -57,11 +58,17 @@ JSON-LIMIT-ERROR."))
   (:documentation "An object key that names no member, or two keys of one
 hash-table that name the same member (:a and \"a\")."))
 
-(defun unsupported-value (datum)
-  "Signal JSON-UNSUPPORTED-VALUE-ERROR for DATUM. Restart USE-VALUE returns
-the value to write in its place. Writers call it for a value whose
-JSON-KIND is NIL."
-  (restart-case (error 'json-unsupported-value-error :datum datum)
+(define-condition json-circular-value-error (json-unsupported-value-error) ()
+  (:report (lambda (c s) (format s "~s contains itself; JSON cannot encode it"
+                                 (json-error-datum c))))
+  (:documentation "A value outside the mapping that JSON-VALUE reached again
+while writing its own members (a structure or object that points to itself)."))
+
+(defun unsupported-value (datum &key (class 'json-unsupported-value-error))
+  "Signal CLASS, a JSON-UNSUPPORTED-VALUE-ERROR, for DATUM. Restart USE-VALUE
+returns the value to write in its place. The default JSON-VALUE method calls
+it for a value that has no mapping."
+  (restart-case (error class :datum datum)
     (use-value (replacement)
       :report "Write another value in its place."
       :interactive (lambda ()
