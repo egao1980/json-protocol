@@ -40,7 +40,7 @@ ABCL's UTF-8 file streams mangle characters past U+FFFF."
           collect json))
 
 (deftest-parametrize surrogate-pairs-match-python
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((cases (%surrogate-cases)))
       (ok (= 2066 (length cases)) "fixture: 2048 block ends + 16 plane middles + 2")
@@ -59,7 +59,7 @@ ABCL's UTF-8 file streams mangle characters past U+FFFF."
                    (loop for key being the hash-keys of table return key))))))))
 
 (deftest-parametrize surrogate-pairs-round-trip
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((text (apply #'%text
                        (loop for plane from 1 to 16
@@ -73,7 +73,7 @@ ABCL's UTF-8 file streams mangle characters past U+FFFF."
 ;;; 0.12.0 holds them. Escaped and raw UTF-8, values and keys, round trip.
 
 (deftest-parametrize astral-code-points
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((clef (%text #x1D11E))
           (grin (%text #x1F600))
@@ -128,7 +128,7 @@ is U+FFFD where the Lisp has no such character."
                               (second form)))))
 
 (deftest-parametrize lone-surrogates-match-python
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((cases (%lone-surrogate-cases)))
       (ok (= 24 (length cases)) "fixture: 12 lone + 12 mixed")
@@ -154,7 +154,7 @@ is U+FFFD where the Lisp has no such character."
                      (nth-value 1 (serdes-protocol:parse-next-event parser))))))))))
 
 (deftest-parametrize lone-surrogate-browser-reply
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; Chrome's CDP reply for 'abc' + String.fromCharCode(0xD83D) (#29, #39).
   (with-backend (backend)
     (let ((reply (decode "{\"id\":5,\"result\":{\"result\":{\"type\":\"string\",\"value\":\"abc\\ud83d\"}}}")))
@@ -162,7 +162,7 @@ is U+FFFD where the Lisp has no such character."
                  (%codes (gethash "value" (gethash "result" (gethash "result" reply)))))))))
 
 (deftest-parametrize lone-surrogate-encodes-as-escape
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; Out as \uXXXX, as JSON.stringify does: the octets stay valid UTF-8.
   ;; Only where the Lisp has surrogate characters.
   (with-backend (backend)
@@ -176,7 +176,7 @@ is U+FFFD where the Lisp has no such character."
         (ok (string= "\"a\\ud83d.\\udc00\"" (encode text :style :python)) "ensure_ascii")))))
 
 (deftest-parametrize python-surrogates-without-ascii-escaping
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     ;; An astral character (a pair on ABCL) must still use ordinary UTF-8.
     (let ((grin (%text #x1F600)))
@@ -193,7 +193,7 @@ is U+FFFD where the Lisp has no such character."
           (ok (equal value (gethash key (decode-octets bytes)))))))))
 
 (deftest-parametrize lone-surrogate-object-keys-stay-distinct
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; "a" and "a\ud800" are two members, as in json.loads.
   (with-backend (backend)
     (ok (= 2 (hash-table-count (decode "{\"a\":1,\"a\\ud800\":2}"))))))

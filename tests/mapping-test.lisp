@@ -21,9 +21,9 @@
 (defclass %empty () ())
 
 (defun %write-with (writer value)
-  "VALUE encoded by WRITER: :JZON or :YASON (compact style), or :PYTHON."
+  "VALUE encoded by WRITER: :JZON, :YASON or :BUILTIN (compact style), or :PYTHON."
   (ecase writer
-    ((:jzon :yason) (with-backend (writer) (encode value)))
+    ((:jzon :yason :builtin) (with-backend (writer) (encode value)))
     (:python (encode value :style :python))))
 
 (defun %mapping-cases ()
@@ -62,7 +62,7 @@
       ("0-d array" ,(make-array '() :initial-element 5) "5" "5"))))
 
 (deftest-parametrize jzon-mapping-is-the-default
-    ((writer) :ids ("jzon" "yason" "python") (:jzon) (:yason) (:python))
+    ((writer) :ids ("jzon" "yason" "builtin" "python") (:jzon) (:yason) (:builtin) (:python))
   (loop for (name value compact python) in (%mapping-cases)
         for expected = (if (eq writer :python) python compact)
         for got = (handler-case (%write-with writer value)
@@ -73,7 +73,7 @@
   (list #c(1 2) '(1 . 2) '(1 2 . 3) #'car))
 
 (deftest-parametrize no-mapping-is-an-error-with-use-value
-    ((writer) :ids ("jzon" "yason" "python") (:jzon) (:yason) (:python))
+    ((writer) :ids ("jzon" "yason" "builtin" "python") (:jzon) (:yason) (:builtin) (:python))
   ;; jzon itself wrote {} for these (complex, functions) or failed with a
   ;; TYPE-ERROR (dotted lists): they have no mapping (#83).
   (dolist (value (%rejected-values))
@@ -89,7 +89,7 @@
         (format nil "use-value replaces ~s" value))))
 
 (deftest-parametrize circular-objects
-    ((writer) :ids ("jzon" "yason" "python") (:jzon) (:yason) (:python))
+    ((writer) :ids ("jzon" "yason" "builtin" "python") (:jzon) (:yason) (:builtin) (:python))
   (let ((node (make-%node)))
     (setf (%node-next node) node)
     (let ((e (handler-case (%write-with writer node)
@@ -121,7 +121,7 @@
   (if *%chars-as-codes* (char-code c) (call-next-method)))
 
 (deftest-parametrize caller-methods-same-bytes-everywhere
-    ((writer) :ids ("jzon" "yason" "python") (:jzon) (:yason) (:python))
+    ((writer) :ids ("jzon" "yason" "builtin" "python") (:jzon) (:yason) (:builtin) (:python))
   (ok (typep #'json-value 'generic-function))
   (ok (equal (if (eq writer :python)
                  "[{\"amount\": \"12.05\", \"currency\": \"EUR\"}]"
@@ -150,7 +150,7 @@
 ;;; which has no default method.
 
 (deftest-parametrize complex-without-a-method-is-an-error
-    ((writer) :ids ("jzon" "yason" "python") (:jzon) (:yason) (:python))
+    ((writer) :ids ("jzon" "yason" "builtin" "python") (:jzon) (:yason) (:builtin) (:python))
   (ok (typep #'json-complex-value 'generic-function))
   (ok (null (compute-applicable-methods #'json-complex-value (list #c(1 2))))
       "no default method")
@@ -173,7 +173,7 @@
                    (json-value #c(1 2))))))
 
 (deftest-parametrize complex-with-a-caller-method-same-bytes-everywhere
-    ((writer) :ids ("jzon" "yason" "python") (:jzon) (:yason) (:python))
+    ((writer) :ids ("jzon" "yason" "builtin" "python") (:jzon) (:yason) (:builtin) (:python))
   (let ((method (defmethod json-complex-value ((n complex))
                   (vector (realpart n) (imagpart n)))))
     (unwind-protect

@@ -54,7 +54,7 @@ when the one it signals offers none, :NONE when it signals none."
       :none)))
 
 (deftest-parametrize partial-decode-table
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (dolist (case *partial-cases*)
       (destructuring-bind (input closed eof-p position) case
@@ -67,7 +67,7 @@ when the one it signals offers none, :NONE when it signals none."
           (ok (eql position (serdes-protocol:serdes-parse-error-position incomplete)) input))))))
 
 (deftest-parametrize partial-decode-complete
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (let ((values (multiple-value-list (decode "{\"a\": [1, 2]}" :partial t))))
       (ok (= 2 (length values)))
@@ -83,14 +83,14 @@ when the one it signals offers none, :NONE when it signals none."
     (ok (eql 2 (serdes-protocol:serdes-parse-error-column incomplete)))))
 
 (deftest-parametrize partial-decode-nothing-to-close
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (dolist (input *partial-nothing-cases*)
       (ok (signals (decode input :partial t) 'json-syntax-error) input)
       (ok (null (%closing-restart-p (lambda () (decode input)))) input))))
 
 (deftest-parametrize partial-strict-decode-offers-the-restart
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (ok (signals (decode "[1,") 'json-syntax-error) "strict: still an error")
     (ok (eq t (%closing-restart-p (lambda () (decode "[1,")))))
@@ -100,7 +100,7 @@ when the one it signals offers none, :NONE when it signals none."
         "a handler can close one document")))
 
 (deftest-parametrize partial-decode-limits-stay
-    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   (with-backend (backend)
     (ok (signals (decode "[[[[1" :partial t :max-depth 2) 'json-parse-limit-error))
     (ok (signals (decode "[\"abcdef" :partial t :max-string-length 3) 'json-parse-limit-error)

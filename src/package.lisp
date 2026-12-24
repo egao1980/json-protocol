@@ -61,6 +61,9 @@
            #:with-json-value
            #:json-complex-value
            #:json-syntax-error
-           #:close-json-text))
+           #:close-json-text
+           #:builtin-backend
+           #:make-builtin-backend
+           #:use-builtin-backend))
 
 (in-package #:json-protocol)

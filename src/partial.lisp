@@ -208,28 +208,36 @@ JSON-PARSE-ERROR for an exponent beyond +MAX-EXPONENT+, up to the cut (#93)."
       (simple-base-string
        (%scan-json text max-depth max-number-length truncated)))))
 
-(defun %syntax-condition (text cut cause)
-  "The JSON-SYNTAX-ERROR for TEXT cut at CUT, CAUSE the backend's condition."
-  (let* ((position (%cut-position cut))
-         (newline (position #\Newline text :end position :from-end t)))
+(defun %syntax-error-at (text position eof-p message cause)
+  "The JSON-SYNTAX-ERROR for TEXT malformed at POSITION, CAUSE the backend's
+condition or NIL."
+  (let ((newline (position #\Newline text :end position :from-end t)))
     ;; :MESSAGE and :CAUSE fill json-error's and serdes-error's slots alike.
     (make-condition 'json-syntax-error
-                    :message (%cut-message cut)
+                    :message message
                     :cause cause
                     :position position
                     :line (1+ (count #\Newline text :end position))
                     :column (if newline (- position newline 1) position)
-                    :eof-p (%cut-eof-p cut))))
+                    :eof-p eof-p)))
+
+(defun %syntax-condition (text cut cause)
+  "The JSON-SYNTAX-ERROR for TEXT cut at CUT, CAUSE the backend's condition."
+  (%syntax-error-at text (%cut-position cut) (%cut-eof-p cut) (%cut-message cut) cause))
 
 (defun %backend-condition (text keys)
-  "What *JSON-BACKEND* itself signals for TEXT, known to be malformed: the
-cause of the JSON-SYNTAX-ERROR. NIL when it signals nothing (a lenient
-backend) or only a limit or duplicate-name error. Only JSON-ERRORs are
-asked for; the result is dropped and no caller handler runs inside."
-  (when (and *json-backend* (find-if-not #'%json-whitespace-p text))
-    (handler-case (progn (apply #'backend-decode *json-backend* text keys) nil)
-      ((or json-limit-error json-duplicate-name-error) () nil)
-      (json-error (c) (or (json-error-cause c) c)))))
+  "What the backend DECODE uses itself signals for TEXT, known to be
+malformed: the cause of the JSON-SYNTAX-ERROR. NIL when it signals nothing
+(a lenient backend) or only a limit or duplicate-name error, and for the
+built-in backend, which has no condition of its own to carry. Only
+JSON-ERRORs are asked for; the result is dropped and no caller handler runs
+inside."
+  (let ((backend (%backend)))
+    (when (and (not (typep backend 'builtin-backend))
+               (find-if-not #'%json-whitespace-p text))
+      (handler-case (progn (apply #'backend-decode backend text keys) nil)
+        ((or json-limit-error json-duplicate-name-error) () nil)
+        (json-error (c) (or (json-error-cause c) c))))))
 
 (defun %partial-source-text (source)
   "SOURCE as text, and true when its octets end inside a UTF-8 sequence: that

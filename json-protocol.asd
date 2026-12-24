@@ -1,5 +1,5 @@
 (defsystem "json-protocol"
-  :version "0.16.0"
+  :version "0.17.0"
   :description "CLOS JSON encode/decode protocol for cl-stack (RFC 8259); implements serdes-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -16,7 +16,8 @@
                (:file "python")
                (:file "protocol")
                (:file "partial")
-               (:file "serdes"))
+               (:file "serdes")
+               (:file "builtin"))
   :in-order-to ((test-op (test-op "json-protocol/tests"))))
 
 (defsystem "json-protocol/http"
@@ -49,7 +50,8 @@
                (:file "http-test")
                (:file "deps-test")
                (:static-file "partial-reference.sexp")
-               (:file "partial-test"))
+               (:file "partial-test")
+               (:file "builtin-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

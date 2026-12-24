@@ -6,8 +6,8 @@ YAML 1.2 is a **superset of JSON**. [`yaml-protocol`](https://github.com/egao198
 
 | System | Role |
 |--------|------|
-| `json-protocol` | Generics, conditions, `encode` / `decode` |
-| `json-backend-jzon` | **Default** — [com.inuoe.jzon](https://github.com/Zulu-Inuoe/jzon) |
+| `json-protocol` | Generics, conditions, `encode` / `decode`, the built-in backend (used while no backend is selected) |
+| `json-backend-jzon` | **Default** once loaded — [com.inuoe.jzon](https://github.com/Zulu-Inuoe/jzon) |
 | `json-backend-yason` | Alternate — [yason](https://github.com/phmarek/yason) |
 
 OCI **0.3.0** (all three systems; `:style :python` json.dumps output; alist key order guaranteed; octets decode through `encoding-protocol`; no decode size limits by default) — hard-implements [`serdes-protocol`](https://github.com/egao1980/serdes-protocol) `:json` (JSONL + event pull).  
@@ -48,6 +48,25 @@ Names are compared after decoding escapes, case sensitively and separately
 for each object. All values must still parse, including discarded values.
 The option concerns document decoding. It does not change encoding or
 the event reader. Custom `backend-decode` methods must accept the new keyword.
+
+## Built-in backend
+
+`json-protocol` 0.17.0 (#98) has its own JSON reader and writer, with no dependency. `decode`, `decode-octets`, `encode` and `encode-to-octets` work with no backend system loaded:
+
+```lisp
+(asdf:load-system "json-protocol")
+(json-protocol:decode "[1,2.5,null]")       ; => #(1 2.5d0 :NULL)
+(json-protocol:encode '(("z" . 1)))         ; => "{\"z\":1}"
+json-protocol:*json-backend*                ; => NIL, still
+```
+
+- API: class `builtin-backend` (a `json-backend`), `make-builtin-backend`, `use-builtin-backend` (sets `*json-backend*`, installs the serdes hooks, returns the backend, as `use-jzon-backend`). `backend-decode` on it takes a string, UTF-8 octets or a character stream, and `:max-string-length`, `:max-depth`, `:duplicate-keys` itself; numbers follow `*json-max-number-length*` (`decode` binds it to its own `:max-number-length`).
+- Default rule: while `*json-backend*` is NIL the four facade functions use the built-in backend and leave the variable NIL. Loading `json-backend-jzon` still selects jzon when nothing is selected, so a stack with jzon loaded keeps jzon.
+- Limits: `:max-depth` (512), `:max-number-length` (4300), `:max-string-length` (none; member names count) signal `json-parse-limit-error` through `decode` and through `backend-decode`. A number with an exponent past ±100000 is a `json-parse-error`.
+- Duplicate names: `:first`, `:last`, `:error` through `store-member`; the backend's own policy (`:backend`) is `:last`, as jzon.
+- jzon is the reference: the same decoded values (numbers `eql`), the same encoded text and the same condition kinds. Integers of any size; `.` or an exponent gives a `double-float` whatever `*read-default-float-format*` says, rounded exactly; `-0` is `-0.0d0`; a number outside the double range (`1e400`, `1e-400`) is a `json-parse-error`. Floats are written as jzon writes them (`1.0e300`, `4.9e-324`, `0.5` for `1/2`). Malformed text is a `json-syntax-error` with no cause (there is no third-party condition), with `close-document` and `:partial t` as on every backend. Strings: `\uXXXX` pairs combine, a lone surrogate is its own code point. Whitespace is space, tab, CR and LF only; a BOM is a syntax error.
+- Speed: `decode` of a 3.6 MB JSON-shaped document (`%corpus-document 20000`) takes 39 ms, jzon 78 ms (SBCL 2.6.11, arm64, best of 5). The reader uses an explicit stack, so a direct `backend-decode` with `:max-depth nil` does not exhaust the control stack.
+- Still jzon's: the serdes event parser (`serdes:make-event-parser … :format :json`). `:style :python` does not depend on the backend.
 
 ## Quick use
 
