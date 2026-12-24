@@ -29,7 +29,6 @@
            #:null-p
            #:true-p
            #:false-p
-           #:install-http-json-hooks
            #:install-serdes-json-hooks
            #:json-serdes-backend
            #:make-json-serdes-backend

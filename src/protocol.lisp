@@ -414,29 +414,3 @@ Names are case sensitive and compared after decoding escapes."
           :duplicate-keys duplicate-keys
           :max-string-length max-string-length :max-depth max-depth
           :max-number-length max-number-length))
-
-(defun install-http-json-hooks ()
-  "If http-protocol is loaded, bind *json-encoder* / *json-decoder* and :json serdes.
-   No-op when http-protocol is absent. Returns T when hooks installed."
-  (let ((pkg (find-package :http-protocol)))
-    (unless pkg
-      (return-from install-http-json-hooks nil))
-    (flet ((set-sym (name value)
-             (let ((s (find-symbol name pkg)))
-               (when (and s (boundp s))
-                 (setf (symbol-value s) value)))))
-      (set-sym "*JSON-ENCODER*" #'encode)
-      (set-sym "*JSON-DECODER*" #'decode)
-      (let ((ser (find-symbol "*DATA-SERIALIZERS*" pkg))
-            (des (find-symbol "*DATA-DESERIALIZERS*" pkg)))
-        (when (and ser (boundp ser))
-          (setf (symbol-value ser)
-                (acons :json #'encode
-                       (remove :json (symbol-value ser) :key #'car))))
-        (when (and des (boundp des))
-          (setf (symbol-value des)
-                (acons :json #'decode
-                       (remove :json (symbol-value des) :key #'car))))))
-    t))
-
-;;; install-serdes-json-hooks — defined in serdes.lisp (hard dep on serdes-protocol)

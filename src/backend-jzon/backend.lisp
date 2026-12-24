@@ -214,4 +214,6 @@ string length."
             :max-string-length (%jzon-max-string-length max-string-length)
             :max-depth (%jzon-max-depth max-depth)))))))
 
-(use-jzon-backend)
+;; The stack default: loading selects jzon only when no backend is selected,
+;; so load order never replaces a caller's choice (#64).
+(unless *json-backend* (use-jzon-backend))

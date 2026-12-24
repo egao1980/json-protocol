@@ -40,10 +40,14 @@ the event reader. Custom `backend-decode` methods must accept the new keyword.
 ## Quick use
 
 ```lisp
-(asdf:load-system "json-backend-jzon")              ; sets *json-backend*
+(asdf:load-system "json-backend-jzon")              ; selects jzon unless a backend is selected
 (json-protocol:encode '(("a" . 1) ("b" . :null))) ; => "{\"a\":1,\"b\":null}"
 (stack-json:decode "{\"a\":false}")                 ; nick; "a" → NIL
 ```
+
+**Loading selects little** (`json-protocol` 0.8.0, `json-backend-jzon` 0.8.0): loading jzon sets `*json-backend*` only when it is NIL, and registers `:json` with serdes-protocol without changing `serdes-protocol:*serdes-format*` or `*serdes-backend*`. Select explicitly with `use-jzon-backend`, `use-yason-backend`, `use-json-serdes-backend` or a `let`.
+
+**HTTP bodies:** `(asdf:load-system "json-protocol/http")` registers `:json` through `http-protocol:register-data-codec` (http-protocol 0.9.0 or later); the codec calls `encode` / `decode`, so it follows `*json-backend*`. `json-protocol/http:register-http-json-codec` registers it again after `http-protocol:unregister-data-codec`. `install-http-json-hooks` is gone.
 
 **Decode limits** (`json-protocol` 0.4.0, backends 0.4.0): strings have no length limit by default, since JSON-RPC peers (ACP, MCP) carry whole files. Nesting stops at 512 (`*json-max-depth*`) and a number token at 4300 characters (`*json-max-number-length*`, Python's `int_max_str_digits`); `nil` lifts either. A number with an exponent beyond ±100000 is always a `json-parse-error`. Depth and numbers are checked in one pass before the backend parses (`check-source-limits`), so hostile input fails at once and never exhausts the stack. Past a limit `decode` signals `json-parse-limit-error` (both a `json-parse-error` and a `json-limit-error`; `json-limit-error-limit` → `:max-string-length` / `:max-depth` / `:max-number-length`). The jzon event parser uses the same specials, for events and elements alike; it checks numbers for every source kind.
 
