@@ -145,3 +145,45 @@
   (ok (signals (json-value #c(1 2)) 'json-unsupported-value-error))
   (ok (equal "FOO" (with-json-value (v :foo) v)))
   (ok (equal 1 (with-json-value (v 1) v))))
+
+;;; #89: complex numbers go through their own generic, JSON-COMPLEX-VALUE,
+;;; which has no default method.
+
+(deftest-parametrize complex-without-a-method-is-an-error
+    ((writer) :ids ("jzon" "yason" "python") (:jzon) (:yason) (:python))
+  (ok (typep #'json-complex-value 'generic-function))
+  (ok (null (compute-applicable-methods #'json-complex-value (list #c(1 2))))
+      "no default method")
+  (dolist (value (list #c(1 2) #c(1.5d0 -2d0)))
+    (let ((e (handler-case (%write-with writer value)
+               (error (e) e))))
+      (ok (typep e 'json-unsupported-value-error)
+          (format nil "~s: ~a" value (type-of e)))
+      (ok (eql value (and (typep e 'json-datum-error) (json-error-datum e))))))
+  (ok (equal (if (eq writer :python) "[1, null]" "[1,null]")
+             (handler-bind ((json-unsupported-value-error
+                              (lambda (c) (declare (ignore c)) (use-value :null))))
+               (%write-with writer (list 1 #c(1 2)))))))
+
+(deftest complex-generic-called-directly
+  (ok (signals (json-complex-value #c(1 2)) 'json-unsupported-value-error))
+  (ok (signals (json-value #c(1 2)) 'json-unsupported-value-error))
+  (ok (equal "x" (handler-bind ((json-unsupported-value-error
+                                  (lambda (c) (declare (ignore c)) (use-value "x"))))
+                   (json-value #c(1 2))))))
+
+(deftest-parametrize complex-with-a-caller-method-same-bytes-everywhere
+    ((writer) :ids ("jzon" "yason" "python") (:jzon) (:yason) (:python))
+  (let ((method (defmethod json-complex-value ((n complex))
+                  (vector (realpart n) (imagpart n)))))
+    (unwind-protect
+         (progn
+           (ok (equal (if (eq writer :python) "[1, 2]" "[1,2]")
+                      (%write-with writer #c(1 2))))
+           (ok (equal (if (eq writer :python)
+                          "{\"z\": [3, -4]}"
+                          "{\"z\":[3,-4]}")
+                      (%write-with writer '(("z" . #c(3 -4)))))))
+      (remove-method #'json-complex-value method)))
+  (ok (null (compute-applicable-methods #'json-complex-value (list #c(1 2))))
+      "method removed"))

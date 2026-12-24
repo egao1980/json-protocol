@@ -106,7 +106,8 @@ same everywhere.
 | pathname | native namestring | `#p"a b.txt"` → `"a b.txt"` |
 | array of rank 0 or ≥ 2 | nested arrays | `#2A((1 2) (3 4))` → `[[1,2],[3,4]]` |
 | structure, standard object | object of its bound slots | `{"x":1,"y":null}` |
-| complex, dotted list, function, anything else | `json-unsupported-value-error`, `use-value` restart | |
+| complex number | `json-complex-value` (0.15.0, #89): no default method, so `json-unsupported-value-error` + `use-value` until you define one | |
+| dotted list, function, anything else | `json-unsupported-value-error`, `use-value` restart | |
 
 Objects: bound slots only, in `closer-mop:class-slots` order (inherited
 slots first on SBCL and CCL). The member name is the slot name, downcased
@@ -130,6 +131,16 @@ Specialise `json-value` for your own classes, or to change a kind:
 
 (defmethod json-protocol:json-value ((s symbol)) ; keywords as lower case
   (string-downcase (symbol-name s)))
+```
+
+Complex numbers have no JSON form, so `json-value` hands them to their
+own generic, `json-complex-value`, which has no method until you define
+one. Then every writer writes the same bytes:
+
+```lisp
+(defmethod json-protocol:json-complex-value ((n complex))
+  (vector (realpart n) (imagpart n)))
+(json-protocol:encode '(("z" . #c(3 -4))))  ; => "{\"z\":[3,-4]}"
 ```
 
 A method may return any value; one still outside the mapping goes through
