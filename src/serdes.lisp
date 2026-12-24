@@ -25,9 +25,10 @@
     backend))
 
 (defun install-serdes-json-hooks ()
-  "Register :json with serdes-protocol when *JSON-BACKEND* is bound.
-   Kept for call-site compat (jzon/yason use-*-backend)."
+  "Register :json with serdes-protocol when *JSON-BACKEND* is bound. Selects
+nothing: *SERDES-FORMAT* and *SERDES-BACKEND* keep their values (#64); call
+USE-JSON-SERDES-BACKEND to select JSON."
   (unless *json-backend*
     (return-from install-serdes-json-hooks nil))
-  (use-json-serdes-backend)
+  (serdes-protocol:register-format :json (make-json-serdes-backend))
   t)

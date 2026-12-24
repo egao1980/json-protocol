@@ -1,5 +1,5 @@
 (defsystem "json-protocol"
-  :version "0.7.0"
+  :version "0.8.0"
   :description "CLOS JSON encode/decode protocol for cl-stack (RFC 8259); implements serdes-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -16,8 +16,16 @@
                (:file "serdes"))
   :in-order-to ((test-op (test-op "json-protocol/tests"))))
 
+(defsystem "json-protocol/http"
+  :description "Registers :json with http-protocol's body codecs"
+  :author "Nikolai Matiushev"
+  :license "MIT"
+  :depends-on ("json-protocol" (:version "http-protocol" "0.9.0"))
+  :pathname "src"
+  :components ((:file "http")))
+
 (defsystem "json-protocol/tests"
-  :depends-on ("json-protocol" "json-backend-jzon" "json-backend-yason"
+  :depends-on ("json-protocol" "json-protocol/http" "json-backend-jzon" "json-backend-yason"
                (:version "serdes-protocol" "0.4.0") "rove")
   :pathname "tests"
   :serial t
@@ -34,6 +42,7 @@
                (:static-file "python-dumps.sexp")
                (:file "python-test")
                (:file "translation-test")
+               (:file "http-test")
                (:file "deps-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
