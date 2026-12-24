@@ -172,6 +172,41 @@
     (ok (eql #\2 (read-char in)))
     (ok (null (read-char in nil nil)))))
 
+(deftest string-and-stream-scanners-agree
+  ;; CHECK-SOURCE-LIMITS on a string and MAKE-SOURCE-LIMITS-STREAM over the
+  ;; same text signal the same thing (#73), character and octet streams alike.
+  (labels ((outcome (thunk)
+             (let ((e (%condition-of thunk)))
+               (cond ((null e) :ok)
+                     ((typep e 'json-parse-limit-error)
+                      (list (json-limit-error-limit e) (json-limit-error-value e)))
+                     (t (type-of e)))))
+           (drain-chars (text options)
+             (let ((in (apply #'make-source-limits-stream
+                              (make-string-input-stream text) options)))
+               (loop while (read-char in nil nil))))
+           (drain-octets (text options)
+             (%with-source :octet-stream text
+                           (lambda (octets)
+                             (let ((in (apply #'make-source-limits-stream octets options)))
+                               (loop while (read-byte in nil nil)))))))
+    (let ((bad '()))
+      (dolist (text '("1e100000" "1e100001" "1e0000100001" "-1E+099999" "1e-100001"
+                      "1e2e99999" "1.5e9.9" "--1" "-" "7e" "[1e100001]" "[[[1]]]"
+                      "]]][[1]" "{\"a\":[12345,{\"b\":-0.5e-3}]}" "\"[[[\\\"1e999999\""
+                      "\"unterminated [[ 1e999999" "truee99999999" "[1,\"x\",1e-1000000000]"
+                      "0123456789" "12345" "[1234]" "é[[1e100001]]"))
+        (dolist (options '(() (:max-depth 0) (:max-depth 1) (:max-depth 2)
+                           (:max-number-length 0) (:max-number-length 1)
+                           (:max-number-length 4) (:max-number-length 5)
+                           (:max-depth 1 :max-number-length 4)))
+          (let ((string (outcome (lambda () (apply #'check-source-limits text options))))
+                (chars (outcome (lambda () (drain-chars text options))))
+                (octets (outcome (lambda () (drain-octets text options)))))
+            (unless (and (equal string chars) (equal string octets))
+              (push (list text options string chars octets) bad)))))
+      (ok (null bad) (format nil "~{~s~^~%~}" (reverse bad))))))
+
 ;;; #52: deep input stops at the depth limit, by default too, without
 ;;; exhausting the stack.
 
