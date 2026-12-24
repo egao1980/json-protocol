@@ -147,9 +147,10 @@
 
 ;;; serdes-protocol#17: the parser closes the file it opened.
 
-(defun %jzon-closed-p (parser)
-  (null (slot-value (json-backend-jzon::%jzon-parser parser)
-                    'com.inuoe.jzon::%close-action)))
+(defun %closed-p (parser)
+  "PARSER reads no more: closing it closed what it read from (#54)."
+  (handler-case (progn (serdes-protocol:parse-next-event parser) nil)
+    (json-parse-error () t)))
 
 (defmacro with-json-file ((path content) &body body)
   `(uiop:with-temporary-file (:pathname ,path :type "json"
@@ -165,11 +166,11 @@
       (serdes-protocol:with-event-parser (p path :format :json)
         (setf seen p)
         (ok (eq :begin-array (serdes-protocol:parse-next-event p))))
-      (ok (%jzon-closed-p seen)))
+      (ok (%closed-p seen)))
     (let ((p (serdes-protocol:make-event-parser path :format :json)))
       (ok (= 4 (%events p)))
       (serdes-protocol:close-event-parser p)
-      (ok (%jzon-closed-p p))
+      (ok (%closed-p p))
       (ok (null (serdes-protocol:close-event-parser p))))))
 
 (deftest map-events-json-caller-stream-stays-open
