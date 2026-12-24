@@ -9,13 +9,6 @@
   (prog1 (setf *json-backend* (make-yason-backend))
     (install-serdes-json-hooks)))
 
-(defun %resolve (value)
-  "VALUE, or for one outside the mapping what restart USE-VALUE of
-UNSUPPORTED-VALUE gives in its place."
-  (loop until (json-kind value)
-        do (setf value (unsupported-value value)))
-  value)
-
 (defun %compound-p (value)
   (member (json-kind value) '(:object :array)))
 
@@ -36,8 +29,8 @@ surrogate pairs (#79)."
   text)
 
 (defun %scalar (value)
-  "VALUE as yason encodes a JSON scalar: NIL -> false, :NULL -> null. A value
-outside the mapping signals JSON-ENCODE-ERROR."
+  "VALUE, a JSON scalar (JSON-KIND covers it), as yason encodes it: NIL ->
+false, :NULL -> null."
   (ecase (json-kind value)
     (:null :null)
     (:true t)
@@ -47,21 +40,21 @@ outside the mapping signals JSON-ENCODE-ERROR."
      (when (and (floatp value) (float-special value))
        (error 'json-encode-error
               :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
-     value)
-    ((nil) (%scalar (%resolve value)))))
+     value)))
 
 (defun %emit-compound (value)
-  "Write compound VALUE in the current yason:with-output context."
+  "Write compound VALUE in the current yason:with-output context. Members and
+elements go through WITH-JSON-VALUE first, as on every backend."
   (if (eq (json-kind value) :object)
       (yason:with-object ()
         (do-json-members (key raw value)
-          (let ((v (%resolve raw)))
+          (with-json-value (v raw)
             (if (%compound-p v)
                 (yason:with-object-element ((%raw-string key)) (%emit-compound v))
                 (%yason (yason:encode-object-element (%raw-string key) (%scalar v)))))))
       (yason:with-array ()
         (map nil (lambda (raw)
-                   (let ((x (%resolve raw)))
+                   (with-json-value (x raw)
                      (if (%compound-p x)
                          (%emit-compound x)
                          (%yason (yason:encode-array-element (%scalar x))))))
@@ -71,7 +64,7 @@ outside the mapping signals JSON-ENCODE-ERROR."
   "Encode VALUE to STREAM. Objects and arrays go through yason's streaming
 encoder, so alist order is kept and nested alists stay objects."
   (let ((yason:*symbol-key-encoder* #'yason:encode-symbol-as-lowercase))
-    (let ((value (%resolve value)))
+    (with-json-value (value value)
       (if (%compound-p value)
           (yason:with-output (stream) (%emit-compound value))
           (%yason (yason:encode (%scalar value) stream))))))

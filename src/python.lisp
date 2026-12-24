@@ -165,8 +165,9 @@ ITEM-SEPARATOR defaults to \", \" on one line and \",\" with INDENT;
 KEY-SEPARATOR to \": \". ENSURE-ASCII (default T) escapes non-ASCII as
 \\uXXXX. SORT-KEYS sorts object members by code point (hash-tables are always
 sorted). ALLOW-NAN (default T) writes NaN / Infinity / -Infinity, else they
-signal JSON-ENCODE-ERROR. A value outside the data model signals
-JSON-ENCODE-ERROR with a USE-VALUE restart to write another value instead."
+signal JSON-ENCODE-ERROR. A value outside the mapping is written as its
+JSON-VALUE, as on every backend; one with no mapping signals
+JSON-UNSUPPORTED-VALUE-ERROR with a USE-VALUE restart."
   (check-type indent (or null (integer 0) string))
   (check-type item-separator (or null string))
   (check-type key-separator (or null string))
@@ -188,25 +189,25 @@ JSON-ENCODE-ERROR with a USE-VALUE restart to write another value instead."
                           (when more (write-string item-separator stream)))
                  (newline level))
                (write-char close stream))
-             (emit (v level)
-               (ecase (json-kind v)
-                 (:null (write-string "null" stream))
-                 (:true (write-string "true" stream))
-                 (:false (write-string "false" stream))
-                 (:string (write-json-string v stream :ensure-ascii ensure-ascii))
-                 (:number (if (integerp v)
-                              (format stream "~D" v)
-                              (%py-write-float (if (floatp v) v (coerce v 'double-float))
-                                               stream allow-nan)))
-                 (:object
-                  (container #\{ #\} (json-members v :sort-keys sort-keys) level
-                             (lambda (member)
-                               (write-json-string (car member) stream :ensure-ascii ensure-ascii)
-                               (write-string key-separator stream)
-                               (emit (cdr member) (1+ level)))))
-                 (:array
-                  (container #\[ #\] (coerce v 'list) level
-                             (lambda (x) (emit x (1+ level)))))
-                 ((nil) (emit (unsupported-value v) level)))))
+             (emit (value level)
+               (with-json-value (v value)
+                 (ecase (json-kind v)
+                   (:null (write-string "null" stream))
+                   (:true (write-string "true" stream))
+                   (:false (write-string "false" stream))
+                   (:string (write-json-string v stream :ensure-ascii ensure-ascii))
+                   (:number (if (integerp v)
+                                (format stream "~D" v)
+                                (%py-write-float (if (floatp v) v (coerce v 'double-float))
+                                                 stream allow-nan)))
+                   (:object
+                    (container #\{ #\} (json-members v :sort-keys sort-keys) level
+                               (lambda (member)
+                                 (write-json-string (car member) stream :ensure-ascii ensure-ascii)
+                                 (write-string key-separator stream)
+                                 (emit (cdr member) (1+ level)))))
+                   (:array
+                    (container #\[ #\] (coerce v 'list) level
+                               (lambda (x) (emit x (1+ level)))))))))
       (emit value 0)
       (values))))

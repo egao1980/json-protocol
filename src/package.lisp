@@ -54,6 +54,10 @@
            #:json-key-error
            #:json-key-error-collision-p
            #:unsupported-value
-           #:store-member))
+           #:store-member
+           #:json-circular-value-error
+           #:json-value
+           #:call-with-json-value
+           #:with-json-value))
 
 (in-package #:json-protocol)

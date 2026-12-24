@@ -24,8 +24,9 @@ strings or symbols."
 :OBJECT (a hash-table, or a non-empty alist whose keys are strings or
 symbols), :ARRAY (any other proper list, or a vector), or NIL for a value
 outside the mapping (other symbols, characters, complex numbers, dotted
-lists, structures and other objects). Tested in this order: NIL before
-lists, strings before vectors, alists before lists."
+lists, structures and other objects): writers write JSON-VALUE of those.
+Tested in this order: NIL before lists, strings before vectors, alists
+before lists."
   (cond ((eq value :null) :null)
         ((eq value t) :true)
         ((null value) :false)
@@ -96,3 +97,107 @@ the order JSON-MEMBERS gives them. Returns NIL."
     `(dolist (,member (json-members ,object :sort-keys ,sort-keys))
        (let ((,name (car ,member)) (,value (cdr ,member)))
          ,@body))))
+
+;;; Values outside the mapping (#83). jzon's output for them is the
+;;; default; JSON-VALUE holds it for every writer, and callers specialise it.
+
+(defgeneric json-value (object)
+  (:documentation "The value to write in place of OBJECT, which JSON-KIND does
+not cover. Every writer (each backend, both styles) calls it and writes what
+it returns; that may again be a value outside the mapping, which goes
+through JSON-VALUE in turn. Specialise it for your own classes, or to change
+a default below. Default methods (jzon's output):
+- CL:NULL -> :NULL (null).
+- other symbols -> SYMBOL-NAME, package dropped, case kept (:foo -> \"FOO\").
+- characters -> a one-character string.
+- pathnames -> the native namestring.
+- arrays of rank /= 1 -> nested vectors (rank 0: the element).
+- structures and standard objects -> an object of their bound slots, in
+  CLOSER-MOP:CLASS-SLOTS order, named like jzon: the slot name downcased
+  unless it has a lower-case letter. A slot holding NIL writes false when
+  its type is BOOLEAN, [] when LIST, else null. No bound slots: {}.
+- anything else (complex numbers, dotted lists, functions, ...) signals
+  JSON-UNSUPPORTED-VALUE-ERROR via UNSUPPORTED-VALUE; restart USE-VALUE
+  gives the value to write instead.
+A method that returns OBJECT itself maps it to nothing (the same error)."))
+
+(defmethod json-value (object)
+  (unsupported-value object))
+
+(defmethod json-value ((object symbol))
+  (if (eq object 'null) :null (symbol-name object)))
+
+(defmethod json-value ((object character))
+  (string object))
+
+(defmethod json-value ((object pathname))
+  (uiop:native-namestring object))
+
+(defmethod json-value ((object array))
+  (labels ((build (dimensions subscripts)
+             (if (null dimensions)
+                 (apply #'aref object (reverse subscripts))
+                 (let ((v (make-array (first dimensions))))
+                   (dotimes (i (first dimensions) v)
+                     (setf (svref v i) (build (rest dimensions) (cons i subscripts))))))))
+    (build (array-dimensions object) '())))
+
+(defun %slot-member-name (name)
+  "jzon's member name for slot NAME: the symbol name, downcased unless it has
+a lower-case letter."
+  (let ((s (symbol-name name)))
+    (if (some #'lower-case-p s) s (string-downcase s))))
+
+(defun %slot-nil (type)
+  "What a slot of TYPE holding NIL writes: NIL (false) for BOOLEAN, an empty
+vector ([]) for LIST, else :NULL."
+  (flet ((same-type-p (a b) (and (subtypep a b) (subtypep b a))))
+    (cond ((same-type-p type 'boolean) nil)
+          ((same-type-p type 'list) #())
+          (t :null))))
+
+(defun %slot-members (object)
+  "OBJECT's bound slots as an alist of (name . value), or an empty hash-table
+when none is bound."
+  (let ((class (class-of object)))
+    (closer-mop:ensure-finalized class)
+    (or (loop for slot in (closer-mop:class-slots class)
+              for name = (closer-mop:slot-definition-name slot)
+              when (slot-boundp object name)
+                collect (cons (%slot-member-name name)
+                              (or (slot-value object name)
+                                  (%slot-nil (closer-mop:slot-definition-type slot)))))
+        (make-hash-table :test #'equal))))
+
+(defmethod json-value ((object structure-object))
+  (%slot-members object))
+
+(defmethod json-value ((object standard-object))
+  (%slot-members object))
+
+(defvar *json-value-path* '()
+  "Values outside the mapping being written, innermost first: a value met
+again inside itself is circular.")
+
+(defun call-with-json-value (function value)
+  "Call FUNCTION with VALUE when JSON-KIND covers it, else with what
+JSON-VALUE gives in its place, repeated until JSON-KIND covers it. Writers
+call it on every value and write the members of the result inside FUNCTION,
+so a value that contains itself signals JSON-CIRCULAR-VALUE-ERROR (restart
+USE-VALUE) instead of recursing forever. Returns FUNCTION's values."
+  (let ((path *json-value-path*))
+    (loop until (json-kind value)
+          do (if (member value path :test #'eq)
+                 (setf value (unsupported-value value :class 'json-circular-value-error))
+                 (let ((next (json-value value)))
+                   (push value path)
+                   (setf value (if (eq next value) (unsupported-value value) next)))))
+    (if (eq path *json-value-path*)
+        (funcall function value)
+        (let ((*json-value-path* path))
+          (funcall function value)))))
+
+(defmacro with-json-value ((var value) &body body)
+  "Run BODY with VAR bound to VALUE as CALL-WITH-JSON-VALUE gives it: a value
+JSON-KIND covers."
+  `(call-with-json-value (lambda (,var) ,@body) ,value))

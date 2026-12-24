@@ -12,31 +12,28 @@
 
 (defun %write (writer value)
   "Write VALUE with jzon WRITER per the json-protocol mapping (JSON-KIND,
-JSON-MEMBERS): an alist in alist order (first occurrence of a key wins), a
-hash-table in code point order of its keys. Nothing goes through an
-intermediate hash-table. A value outside the mapping goes to jzon as is."
-  (ecase (json-kind value)
-    (:null (com.inuoe.jzon:write-value writer 'null))
-    (:true (com.inuoe.jzon:write-value writer t))
-    (:false (com.inuoe.jzon:write-value writer nil))
-    (:string (com.inuoe.jzon:write-value writer value))
-    (:number
-     (when (and (floatp value) (float-special value))
-       (error 'json-encode-error
-              :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
-     (com.inuoe.jzon:write-value writer value))
-    (:object
-     (com.inuoe.jzon:with-object writer
-       (do-json-members (key v value)
-         (com.inuoe.jzon:write-key writer key)
-         (%write writer v))))
-    (:array
-     (com.inuoe.jzon:with-array writer
-       (map nil (lambda (x) (%write writer x)) value)))
-    ((nil)
-     ;; Outside the mapping: jzon's own rules (symbols as their names, CLOS
-     ;; objects by slot) until #83 settles one answer for every backend.
-     (com.inuoe.jzon:write-value writer value))))
+JSON-MEMBERS, JSON-VALUE): an alist in alist order (first occurrence of a key
+wins), a hash-table in code point order of its keys. Nothing goes through an
+intermediate hash-table, and nothing outside the mapping reaches jzon."
+  (with-json-value (value value)
+    (ecase (json-kind value)
+      (:null (com.inuoe.jzon:write-value writer 'null))
+      (:true (com.inuoe.jzon:write-value writer t))
+      (:false (com.inuoe.jzon:write-value writer nil))
+      (:string (com.inuoe.jzon:write-value writer value))
+      (:number
+       (when (and (floatp value) (float-special value))
+         (error 'json-encode-error
+                :message (format nil "JSON has no ~(~a~): ~a" (float-special value) value)))
+       (com.inuoe.jzon:write-value writer value))
+      (:object
+       (com.inuoe.jzon:with-object writer
+         (do-json-members (key v value)
+           (com.inuoe.jzon:write-key writer key)
+           (%write writer v))))
+      (:array
+       (com.inuoe.jzon:with-array writer
+         (map nil (lambda (x) (%write writer x)) value))))))
 
 (defun %stringify (value stream)
   (com.inuoe.jzon:with-writer (writer :stream stream)
