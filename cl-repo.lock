@@ -127,9 +127,9 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("json-backend-jzon.asd"
-   "sha256:97d2a42902cdf1acbe5a8b7eb8c22d9a101a6f4265837883bd7690c2043b428a")
+   "sha256:80a1cc6786505d51df59651d8efb3248d6b203cc0ab53d7739e501f120370e17")
   ("json-backend-yason.asd"
-   "sha256:e862e6ef3b3a4a1c62eb7de361bbf8b55038c40f4e2feda70d8509f7db1610d8")
+   "sha256:d986c93c1a6cd790283c2f415d6cc810b4187dfd458983e9c87902dac248234d")
   ("json-protocol.asd"
    "sha256:fd47bff93611a6891ce36e2213a412a8d94f9b72c01ec2a29cf630491b1e3243")
   ("qlfile"

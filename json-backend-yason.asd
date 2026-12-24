@@ -1,5 +1,5 @@
 (defsystem "json-backend-yason"
-  :version "0.12.0"
+  :version "0.12.1"
   :description "json-protocol backend — yason (alternate / migration)"
   :author "Nikolai Matiushev"
   :license "MIT"
