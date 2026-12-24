@@ -172,12 +172,17 @@ so the shortest rounding that reads back as X wins."
              (write-char #\. stream)
              (write-string digits stream :start point))))))
 
-(defun %py-write-string (string stream ensure-ascii)
-  "Write STRING as a JSON string the way json.dumps does: escape \", \\, the
-short escapes \\n \\r \\t \\b \\f and other control characters as \\u00XX;
-with ENSURE-ASCII also everything past ~ (DEL included), as \\uXXXX or a
-surrogate pair. Always escape lone surrogates. / is not escaped."
-  (flet ((u (code) (format stream "\\u~(~4,'0x~)" code)))
+(defun write-json-string (string stream &key ensure-ascii (hex-case :lower))
+  "Write STRING to STREAM as a JSON string, the form every compact backend and
+json.dumps share: escape \", \\, the short escapes \\n \\r \\t \\b \\f and
+other control characters as \\u00XX; with ENSURE-ASCII also everything past ~
+(DEL included), as \\uXXXX or a surrogate pair. Without it a character past
+U+FFFF is written as is, as JSON.stringify does. Always escape lone
+surrogates. / is not escaped. HEX-CASE :LOWER (json.dumps, JSON.stringify) or
+:UPPER (the compact backends) spells the \\uXXXX digits. Returns STRING."
+  (flet ((u (code) (if (eq hex-case :upper)
+                       (format stream "\\u~4,'0X" code)
+                       (format stream "\\u~(~4,'0x~)" code))))
     (write-char #\" stream)
     (loop for i from 0 below (length string)
           for c = (char string i)
@@ -206,7 +211,8 @@ surrogate pair. Always escape lone surrogates. / is not escaped."
                          (incf i))
                         ((<= #xD800 code #xDFFF) (u code))
                         (t (write-char c stream))))))
-    (write-char #\" stream)))
+    (write-char #\" stream)
+    string))
 
 (defun write-python-json (value stream &key indent item-separator (key-separator ": ")
                                          (ensure-ascii t) sort-keys (allow-nan t))
@@ -255,7 +261,7 @@ JSON-ENCODE-ERROR with a USE-VALUE restart to write another value instead."
                (cond ((eq v :null) (write-string "null" stream))
                      ((eq v t) (write-string "true" stream))
                      ((null v) (write-string "false" stream))
-                     ((stringp v) (%py-write-string v stream ensure-ascii))
+                     ((stringp v) (write-json-string v stream :ensure-ascii ensure-ascii))
                      ((integerp v) (format stream "~D" v))
                      ((floatp v) (%py-write-float v stream allow-nan))
                      ((rationalp v) (%py-write-float (coerce v 'double-float)
@@ -263,7 +269,7 @@ JSON-ENCODE-ERROR with a USE-VALUE restart to write another value instead."
                      ((or (hash-table-p v) (%py-alist-p v))
                       (container #\{ #\} (%py-members v sort-keys) level
                                  (lambda (member)
-                                   (%py-write-string (car member) stream ensure-ascii)
+                                   (write-json-string (car member) stream :ensure-ascii ensure-ascii)
                                    (write-string key-separator stream)
                                    (emit (cdr member) (1+ level)))))
                      ((or (consp v) (vectorp v))

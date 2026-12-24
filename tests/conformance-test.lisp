@@ -178,6 +178,37 @@ implementation decides iteration order."
       (ok (code-point< replacement emoji))
       (ok (not (code-point< emoji replacement))))))
 
+(deftest-parametrize non-bmp-text-is-raw-utf-8
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  ;; Same bytes on every backend: a character past U+FFFF is written as is,
+  ;; as JSON.stringify does, in keys and values, at top level and nested (#79).
+  (with-backend (backend)
+    (let* ((grin (encoding-protocol:code-point-string #x1F600))
+           (text (concatenate 'string "a" grin "é")))
+      (ok (string= (concatenate 'string "\"" text "\"") (encode text)))
+      (ok (string= (concatenate 'string "{\"" text "\":[\"" grin "\"]}")
+                   (encode (list (cons text (vector grin))))))
+      (let ((table (make-hash-table :test #'equal)))
+        (setf (gethash grin table) grin)
+        (ok (string= (concatenate 'string "{\"" grin "\":\"" grin "\"}")
+                     (encode table))))
+      (ok (equalp (encoding-protocol:encode-to-octets (concatenate 'string "\"" text "\"") :encoding :utf-8)
+                  (encode-to-octets text))))))
+
+(deftest backends-agree-on-string-escapes
+  ;; Controls, DEL, surrogates (where the Lisp has them), the BMP edge and
+  ;; planes 1 and 16: jzon and yason write the same text (#79).
+  (flet ((enc (backend s)
+           (with-backend (backend) (encode (list (cons s (vector s)))))))
+    (let ((bad '()))
+      (dolist (range '((0 #x80) (#xD7F0 #xE010) (#xFFF0 #x10010) (#x10FFF0 #x110000)))
+        (loop for code from (first range) below (second range)
+              for c = (code-char code)
+              for s = (and c (format nil "a~cb" c))
+              when (and s (string/= (enc :jzon s) (enc :yason s)))
+                do (push code bad)))
+      (ok (null bad) (format nil "differ at ~{~x~^ ~}" (reverse bad))))))
+
 ;;;; Decode limits (#25). No limit by default: JSON-RPC peers (ACP, MCP)
 ;;;; carry whole files and tool results. jzon's own defaults (1 MiB strings,
 ;;;; depth 128) must not leak through. A caller-set limit signals
