@@ -1,25 +1,93 @@
 (in-package #:json-protocol)
 
 (define-condition json-error (error)
-  ((message :initarg :message :reader json-error-message :initform nil)
+  ((message :initarg :message :reader %json-error-message :initform nil)
    (cause :initarg :cause :reader json-error-cause :initform nil
           :documentation "The backend or encoding condition behind this one, or NIL."))
   (:report (lambda (c s)
-             (format s "JSON error~@[: ~a~]" (json-error-message c)))))
+             (format s "JSON error~@[: ~a~]" (%json-error-message c)))))
+
+(defun json-error-message (condition)
+  "The text of CONDITION, a JSON-ERROR: the :MESSAGE it was made with, else
+its report. Handlers that need the name, the value or the limit read the
+condition's slots (JSON-DUPLICATE-NAME-ERROR-NAME, JSON-ERROR-DATUM,
+JSON-LIMIT-ERROR-LIMIT), not this text."
+  (or (%json-error-message condition)
+      (let ((*print-escape* nil)) (princ-to-string condition))))
 
 (define-condition json-parse-error (json-error) ())
 (define-condition json-encode-error (json-error) ())
-(define-condition json-limit-error (json-error) ())
-
-(define-condition json-parse-limit-error (json-parse-error json-limit-error)
+(define-condition json-limit-error (json-error)
   ((limit :initarg :limit :reader json-limit-error-limit :initform nil
           :documentation ":MAX-STRING-LENGTH, :MAX-DEPTH or :MAX-NUMBER-LENGTH.")
    (value :initarg :value :reader json-limit-error-value :initform nil
           :documentation "The limit in force."))
+  (:documentation "Input or output passes a limit."))
+
+(define-condition json-parse-limit-error (json-parse-error json-limit-error) ()
   (:documentation "DECODE input exceeds a limit (see *JSON-MAX-STRING-LENGTH*,
 *JSON-MAX-DEPTH* and *JSON-MAX-NUMBER-LENGTH*). A JSON-PARSE-ERROR, so
 callers that map parse failures (JSON-RPC -32700) keep working, and a
 JSON-LIMIT-ERROR."))
+
+(define-condition json-duplicate-name-error (json-parse-error)
+  ((name :initarg :name :reader json-duplicate-name-error-name
+         :documentation "The member name, after decoding escapes."))
+  (:report (lambda (c s)
+             (format s "Duplicate JSON name ~a" (json-duplicate-name-error-name c))))
+  (:documentation "An object repeats a member name under :DUPLICATE-KEYS :ERROR."))
+
+(define-condition json-datum-error (json-encode-error)
+  ((datum :initarg :datum :reader json-error-datum
+          :documentation "The value or key ENCODE could not write."))
+  (:documentation "ENCODE met a value or key it cannot write."))
+
+(define-condition json-unsupported-value-error (json-datum-error) ()
+  (:report (lambda (c s) (format s "cannot encode ~s as JSON" (json-error-datum c))))
+  (:documentation "A value outside the Lisp -> JSON mapping (JSON-KIND NIL)."))
+
+(define-condition json-key-error (json-datum-error)
+  ((collision :initarg :collision :initform nil :reader json-key-error-collision-p
+              :documentation "True when DATUM, a member name, is named by two keys."))
+  (:report (lambda (c s)
+             (if (json-key-error-collision-p c)
+                 (format s "hash-table keys collide on member ~s" (json-error-datum c))
+                 (format s "object key ~s is not a string, symbol or integer"
+                         (json-error-datum c)))))
+  (:documentation "An object key that names no member, or two keys of one
+hash-table that name the same member (:a and \"a\")."))
+
+(defun unsupported-value (datum)
+  "Signal JSON-UNSUPPORTED-VALUE-ERROR for DATUM. Restart USE-VALUE returns
+the value to write in its place. Writers call it for a value whose
+JSON-KIND is NIL."
+  (restart-case (error 'json-unsupported-value-error :datum datum)
+    (use-value (replacement)
+      :report "Write another value in its place."
+      :interactive (lambda ()
+                     (format *query-io* "~&Value to write: ")
+                     (list (eval (read *query-io*))))
+      replacement)))
+
+(defun store-member (object name value policy)
+  "Store VALUE under NAME in hash-table OBJECT, a decoded JSON object, as
+:DUPLICATE-KEYS POLICY says when NAME is already there: :FIRST keeps the
+stored value, :ERROR signals JSON-DUPLICATE-NAME-ERROR, anything else
+stores VALUE. Under :ERROR, restart CONTINUE keeps the stored value and
+USE-VALUE stores the value given. Returns the value stored."
+  (multiple-value-bind (old present) (gethash name object)
+    (setf (gethash name object)
+          (cond ((not present) value)
+                ((eq policy :first) old)
+                ((eq policy :error)
+                 (restart-case (error 'json-duplicate-name-error :name name)
+                   (continue ()
+                     :report "Keep the first value."
+                     old)
+                   (use-value (replacement)
+                     :report "Store another value."
+                     replacement)))
+                (t value)))))
 
 (deftype json-foreign-error ()
   "Conditions a backend's input or output can raise below the JSON library:

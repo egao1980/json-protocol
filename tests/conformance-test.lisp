@@ -308,6 +308,48 @@ implementation decides iteration order."
       (ok (null-p (gethash "a" (decode text :duplicate-keys :first))))
       (ok (equalp #(1) (gethash "a" (decode text :duplicate-keys :last)))))))
 
+(deftest-parametrize typed-conditions-and-restarts
+    ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
+  ;; #67: handlers read slots, not text; restarts recover.
+  (with-backend (backend)
+    (let ((e (handler-case (decode "{\"a\":1,\"b\":2,\"a\":3}" :duplicate-keys :error)
+               (json-duplicate-name-error (e) e))))
+      (ok (typep e 'json-parse-error))
+      (ok (equal "a" (json-duplicate-name-error-name e)))
+      (ok (search "Duplicate JSON name a" (json-error-message e))))
+    (flet ((decode-with (restart &rest args)
+             (handler-bind ((json-duplicate-name-error
+                              (lambda (c)
+                                (declare (ignore c))
+                                (apply #'invoke-restart restart args))))
+               (gethash "a" (decode "{\"a\":1,\"a\":3}" :duplicate-keys :error)))))
+      (ok (eql 1 (decode-with 'continue)))
+      (ok (eql 9 (decode-with 'use-value 9))))
+    (let ((table (make-hash-table :test #'equal)))
+      (setf (gethash :a table) 1 (gethash "a" table) 2)
+      (let ((e (handler-case (encode table) (json-key-error (e) e))))
+        (ok (equal "a" (json-error-datum e)))
+        (ok (json-key-error-collision-p e))))
+    (let ((table (make-hash-table)))
+      (setf (gethash 1.5 table) 1)
+      (ok (eql 1.5 (json-error-datum (handler-case (encode table) (json-key-error (e) e))))))))
+
+(deftest unsupported-value-restart
+  ;; #67: USE-VALUE replaces an unsupported value on yason and in Python
+  ;; style; jzon still writes such values itself (#83).
+  (flet ((replacing (thunk)
+           (handler-bind ((json-unsupported-value-error
+                            (lambda (c)
+                              (invoke-restart 'use-value
+                                              (format nil "~(~a~)" (json-error-datum c))))))
+             (funcall thunk))))
+    (ok (string= "[1,\"foo\",{\"k\":\"bar\"}]"
+                 (with-backend (:yason) (replacing (lambda () (encode (list 1 :foo '(("k" . bar)))))))))
+    (ok (string= "\"foo\"" (with-backend (:yason) (replacing (lambda () (encode :foo))))))
+    (ok (string= "[1, \"foo\"]" (replacing (lambda () (encode (list 1 :foo) :style :python)))))
+    (ok (equal :foo (json-error-datum (handler-case (encode :foo :style :python)
+                                        (json-unsupported-value-error (e) e)))))))
+
 (deftest-parametrize duplicate-names-are-local-and-decoded
     ((backend) :ids ("jzon" "yason") (:jzon) (:yason))
   (with-backend (backend)

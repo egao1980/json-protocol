@@ -1,9 +1,9 @@
 (defsystem "json-backend-yason"
-  :version "0.11.0"
+  :version "0.12.0"
   :description "json-protocol backend — yason (alternate / migration)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ((:version "json-protocol" "0.12.0")
+  :depends-on ((:version "json-protocol" "0.13.0")
                (:version "encoding-protocol" "0.2.0")
                (:version "yason" "0.8.3.2"))
   ;; Own package and version: publish never mounts it onto its siblings.

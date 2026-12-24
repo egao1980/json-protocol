@@ -127,10 +127,10 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("json-backend-jzon.asd"
-   "sha256:6b61e570aaa9482ef10d4794708437bd02816e18e21ef10aa0468d92979f8442")
+   "sha256:97d2a42902cdf1acbe5a8b7eb8c22d9a101a6f4265837883bd7690c2043b428a")
   ("json-backend-yason.asd"
-   "sha256:d6304b0772972a7ac34c78b9e8c2c394de7ca3a521fdd24e9399f43919686e0e")
+   "sha256:e862e6ef3b3a4a1c62eb7de361bbf8b55038c40f4e2feda70d8509f7db1610d8")
   ("json-protocol.asd"
-   "sha256:156d7d633047e96ce937c336e79efb5382c03886c13a370ac8ad7ea017a513f2")
+   "sha256:fd47bff93611a6891ce36e2213a412a8d94f9b72c01ec2a29cf630491b1e3243")
   ("qlfile"
    "sha256:f05f4fc4600f7fe917243856c4fbe5d5225c40afa2a224bc4dc5b22959e2d109")))
