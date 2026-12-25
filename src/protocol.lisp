@@ -93,6 +93,23 @@ BACKEND-DECODE and the event parser's PARSE-NEXT-ELEMENT. One of :BACKEND
   (check-type policy (member :backend :first :last :error))
   policy)
 
+(defun %decode-keys (duplicate-keys max-string-length max-depth max-number-length)
+  "Check DECODE's options. Returns (values KEYS MAX-NUMBER-LENGTH), KEYS the
+BACKEND-DECODE keyword arguments. The one copy for DECODE and DECODE-ALL (#110)."
+  (%check-duplicate-keys duplicate-keys)
+  (check-type max-string-length (or null (integer 0)))
+  (check-type max-depth (or null (integer 0)))
+  (check-type max-number-length (or null (integer 0)))
+  (values (list :duplicate-keys duplicate-keys
+                :max-string-length max-string-length :max-depth max-depth)
+          max-number-length))
+
+(defun %backend-decode-text (backend text keys max-number-length)
+  "The one value BACKEND-DECODE on BACKEND gives for TEXT. A backend that reads
+numbers itself takes MAX-NUMBER-LENGTH from *JSON-MAX-NUMBER-LENGTH*."
+  (let ((*json-max-number-length* max-number-length))
+    (values (apply #'backend-decode backend text keys))))
+
 (defmethod backend-decode :before ((backend json-backend) source
                                    &key max-string-length max-depth
                                      (duplicate-keys *json-duplicate-keys*))
@@ -296,10 +313,7 @@ UTF-8 and stream errors signal JSON-PARSE-ERROR."
     (etypecase source
       (string source)
       (vector (%octets-text source))
-      (stream
-       (with-output-to-string (o)
-         (loop for c = (read-char source nil nil)
-               while c do (write-char c o)))))))
+      (stream (uiop:slurp-stream-string source)))))
 
 (defun null-p (object)
   (eq object :null))
@@ -313,6 +327,16 @@ UTF-8 and stream errors signal JSON-PARSE-ERROR."
 (defparameter *python-options*
   '(:indent :item-separator :key-separator :ensure-ascii :sort-keys :allow-nan)
   "ENCODE options that belong to WRITE-PYTHON-JSON and select :STYLE :PYTHON.")
+
+(defun %split-encode-options (options)
+  "ENCODE's OPTIONS plist as (values PYTHON FORWARDED): the Python options
+given, in order, and the plist without :STREAM and :STYLE, for
+WRITE-PYTHON-JSON."
+  (loop for (key value) on options by #'cddr
+        when (member key *python-options*) collect key into python
+        unless (member key '(:stream :style)) collect key into forwarded
+          and collect value into forwarded
+        finally (return (values python forwarded))))
 
 (defun encode (value &rest options
                &key stream style indent item-separator key-separator
@@ -335,8 +359,7 @@ signals JSON-ENCODE-ERROR. transformers' tojson is
   (declare (ignore indent item-separator key-separator ensure-ascii sort-keys
                    allow-nan))
   (check-type style (member nil :compact :python))
-  (let ((python (loop for (key) on options by #'cddr
-                      when (member key *python-options*) collect key)))
+  (multiple-value-bind (python forwarded) (%split-encode-options options)
     (when (and python (eq style :compact))
       (error 'json-encode-error
              :message (format nil "~s is a :style :python option, not :compact"
@@ -344,10 +367,7 @@ signals JSON-ENCODE-ERROR. transformers' tojson is
     (flet ((run (s)
              (if (or python (eq style :python))
                  (with-json-translation (json-encode-error :prefix "JSON encode failed")
-                   (apply #'write-python-json value s
-                          (loop for (key option) on options by #'cddr
-                                unless (member key '(:stream :style))
-                                  collect key and collect option)))
+                   (apply #'write-python-json value s forwarded))
                  (backend-encode (%backend) value :stream s))))
       (if stream
           (progn (run stream) (values))
@@ -380,20 +400,14 @@ For repeated names in the same object, :FIRST or :LAST keeps that value,
 :ERROR signals JSON-DUPLICATE-NAME-ERROR and :BACKEND uses the parser's
 default (:LAST for jzon and the built-in backend). Names are case sensitive
 and compared after decoding escapes."
-  (%check-duplicate-keys duplicate-keys)
-  (check-type max-string-length (or null (integer 0)))
-  (check-type max-depth (or null (integer 0)))
-  (check-type max-number-length (or null (integer 0)))
-  (let ((keys (list :duplicate-keys duplicate-keys
-                    :max-string-length max-string-length :max-depth max-depth)))
+  (multiple-value-bind (keys max-number-length)
+      (%decode-keys duplicate-keys max-string-length max-depth max-number-length)
     (multiple-value-bind (text truncated) (%partial-source-text source)
       (multiple-value-bind (closed incomplete)
           (%close-text text truncated keys
                        :max-depth max-depth :max-number-length max-number-length)
         (flet ((value (text)
-                 ;; A backend that reads numbers itself takes the limit from here.
-                 (let ((*json-max-number-length* max-number-length))
-                   (values (apply #'backend-decode (%backend) text keys)))))
+                 (%backend-decode-text (%backend) text keys max-number-length)))
           (cond ((null incomplete) (if partial (values (value text) nil) (value text)))
                 ((null closed) (error incomplete)) ; nothing began: no restart
                 (partial (values (value closed) incomplete))
@@ -415,9 +429,11 @@ and compared after decoding escapes."
                                (max-number-length *json-max-number-length*)
                                (duplicate-keys *json-duplicate-keys*)
                                partial)
-  "DECODE UTF-8 OCTETS. Invalid UTF-8 signals JSON-PARSE-ERROR; octets that
+  "DECODE UTF-8 OCTETS, a vector that is not a string (a string signals
+TYPE-ERROR: use DECODE). Invalid UTF-8 signals JSON-PARSE-ERROR; octets that
 end inside a UTF-8 sequence are a truncation (JSON-SYNTAX-ERROR, eof-p)."
-  (decode (if (stringp octets) (%octets-text octets) octets)
+  (check-type octets (and vector (not string)))
+  (decode octets
           :duplicate-keys duplicate-keys
           :max-string-length max-string-length :max-depth max-depth
           :max-number-length max-number-length :partial partial))
