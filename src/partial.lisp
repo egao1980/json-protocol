@@ -231,19 +231,17 @@ condition or NIL."
   "The JSON-SYNTAX-ERROR for TEXT cut at CUT, CAUSE the backend's condition."
   (%syntax-error-at text (%cut-position cut) (%cut-eof-p cut) (%cut-message cut) cause))
 
-(defun %backend-condition (text keys)
-  "What the backend DECODE uses itself signals for TEXT, known to be
-malformed: the cause of the JSON-SYNTAX-ERROR. NIL when it signals nothing
-(a lenient backend) or only a limit or duplicate-name error, and for the
-built-in backend, which has no condition of its own to carry. Only
-JSON-ERRORs are asked for; the result is dropped and no caller handler runs
-inside."
-  (let ((backend (%backend)))
-    (when (and (not (typep backend 'builtin-backend))
-               (find-if-not #'%json-whitespace-p text))
-      (handler-case (progn (apply #'backend-decode backend text keys) nil)
-        ((or json-limit-error json-duplicate-name-error) () nil)
-        (json-error (c) (or (json-error-cause c) c))))))
+(defun %backend-condition (text keys backend)
+  "What BACKEND-DECODE on BACKEND signals for TEXT, known to be malformed:
+the cause of the JSON-SYNTAX-ERROR. NIL when it signals nothing (a lenient
+backend) or only a limit or duplicate-name error, and for the built-in
+backend, which has no condition of its own to carry. Only JSON-ERRORs are
+asked for; the result is dropped and no caller handler runs inside."
+  (when (and (not (typep backend 'builtin-backend))
+             (find-if-not #'%json-whitespace-p text))
+    (handler-case (progn (apply #'backend-decode backend text keys) nil)
+      ((or json-limit-error json-duplicate-name-error) () nil)
+      (json-error (c) (or (json-error-cause c) c)))))
 
 (defun %partial-source-text (source)
   "SOURCE as text, and true when its octets end inside a UTF-8 sequence: that
@@ -256,30 +254,35 @@ tail is a truncation, not invalid UTF-8 (#93)."
                 (plusp tail)))
       (values (source-text source) nil)))
 
-(defun %close-text (text truncated keys &key max-depth max-number-length)
+(defun %close-text (text truncated keys &key max-depth max-number-length (backend (%backend)))
   "(values TEXT NIL) for one whole document. Otherwise the closed text (NIL
-when nothing began) and its JSON-SYNTAX-ERROR. KEYS go to BACKEND-DECODE."
+when nothing began) and its JSON-SYNTAX-ERROR, BACKEND's condition as cause.
+KEYS go to BACKEND-DECODE."
   (let ((cut (%scan-json-text text :max-depth max-depth
                                    :max-number-length max-number-length
                                    :truncated truncated)))
     (if (null cut)
         (values text nil)
         (values (and (%cut-began-p cut) (%closed-text text cut))
-                (%syntax-condition text cut (%backend-condition text keys))))))
+                (%syntax-condition text cut (%backend-condition text keys backend))))))
 
 (defun close-json-text (source &key (max-depth *json-max-depth*)
-                                 (max-number-length *json-max-number-length*))
+                                 (max-number-length *json-max-number-length*)
+                                 (backend *json-backend*))
   "SOURCE (string, UTF-8 octet vector or character stream, read whole) as one
 well-formed JSON text, closed off as DECODE :PARTIAL T closes it (#93).
 Returns (values TEXT NIL) for a whole document, (values CLOSED-TEXT
-CONDITION) for one cut short or malformed, CONDITION the JSON-SYNTAX-ERROR.
-When nothing began, signals that JSON-SYNTAX-ERROR. Limits signal
-JSON-PARSE-LIMIT-ERROR, invalid UTF-8 JSON-PARSE-ERROR, as in DECODE. For
-backends whose parser cannot close a document itself (event parsers)."
+CONDITION) for one cut short or malformed, CONDITION the JSON-SYNTAX-ERROR;
+its cause is BACKEND's own condition for the text (default *JSON-BACKEND*;
+NIL or the built-in backend: no cause). When nothing began, signals that
+JSON-SYNTAX-ERROR. Limits signal JSON-PARSE-LIMIT-ERROR, invalid UTF-8
+JSON-PARSE-ERROR, as in DECODE. For backends whose parser cannot close a
+document itself (event parsers): they pass their own backend (#97)."
   (multiple-value-bind (text truncated) (%partial-source-text source)
     (multiple-value-bind (closed incomplete)
         (%close-text text truncated (list :max-depth max-depth)
-                     :max-depth max-depth :max-number-length max-number-length)
+                     :max-depth max-depth :max-number-length max-number-length
+                     :backend (or backend *builtin-backend*))
       (when (and incomplete (null closed))
         (error incomplete))
       (values closed incomplete))))

@@ -35,3 +35,18 @@
   (let ((oct (encode-to-octets '(("k" . t)))))
     (ok (typep oct '(vector (unsigned-byte 8))))
     (ok (eq t (gethash "k" (decode-octets oct))))))
+
+(deftest jzon-empty-input
+  ;; #94: jzon 1.1.4.4 signalled TYPE-ERROR on empty input.
+  (let ((backend (json-backend-jzon:make-jzon-backend)))
+    (flet ((empty-sources ()
+             (list "" (make-array 0 :element-type '(unsigned-byte 8))
+                   (make-string-input-stream ""))))
+      (dolist (source (empty-sources))
+        (ok (signals (backend-decode backend source) 'json-parse-error)))
+      (dolist (source (empty-sources))
+        (ok (signals (serdes-protocol:parse-next-event
+                      (serdes-protocol:make-event-parser source :format :json))
+                     'json-parse-error)))
+      (let ((*json-backend* backend))
+        (ok (signals (decode "") 'json-syntax-error))))))
