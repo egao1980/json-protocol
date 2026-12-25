@@ -181,6 +181,13 @@ A method may return any value; one still outside the mapping goes through
 
 **Surrogates (`\uXXXX` escapes):** a high + low surrogate pair decodes to its code point in planes 1–16, on every backend. A lone surrogate escape, high or low (`"abc\ud83d"`, which Chrome and other JS engines send when a string cuts an emoji in half), decodes to its own code point, as Python's `json.loads` and `JSON.parse` do; on a Lisp without surrogate characters it becomes U+FFFD. Encoding writes surrogate characters as `\uXXXX` escapes, as `JSON.stringify` does, so the output stays valid UTF-8 and decodes back to the same string. On ABCL (`char-code-limit` #x10000) a code point past U+FFFF is its UTF-16 surrogate pair of characters, escaped or raw UTF-8, as `encoding-protocol` 0.12.0 holds it (`encoding-protocol:code-point-string`, `string-code-points`). jzon needs `com.inuoe.jzon` 1.1.4.4 (egao1980/jzon; #37, #29, #43), yason needs `yason` 0.8.3.2 (egao1980/yason; #39, #43). Tests compare every high surrogate and the lone cases against frozen `json.loads` output (`tools/gen-python-surrogates.py`).
 
+0.20.0 (`json-backend-jzon` 0.13.2):
+
+- Float digits are computed exactly for both styles (#106). Python style now breaks ties to even as CPython does (`-1733099691197917.25` → `-1733099691197917.2`).
+- A float overflow in `:style :python` is a `json-encode-error` (#102).
+- `decode-octets` takes octets only. A string signals `type-error`: use `decode` (#110).
+- The jzon element reader (`serdes-protocol:parse-next-element`) follows `*json-duplicate-keys*` as `decode` does (#104).
+
 ```lisp
 ;; transformers' tojson: json.dumps(x, ensure_ascii=False, indent=2)
 (json-protocol:encode '(("role" . "user") ("content" . "héllo")) :style :python :ensure-ascii nil :indent 2)

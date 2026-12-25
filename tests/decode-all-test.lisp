@@ -144,3 +144,12 @@ signals, CLOSE-DOCUMENT-P whether that restart was offered; :NO-ERROR."
       (ok (equal '(json-duplicate-name-error)
                  (%decode-all-error (lambda () (decode-all text :duplicate-keys :error)))))
       (ok (eql 1 (gethash "a" (aref (let ((*json-duplicate-keys* :first)) (decode-all text)) 1)))))))
+
+(deftest-parametrize stream-source-text
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
+  ;; json-protocol#110: a character stream is read whole, past one buffer.
+  (with-backend (backend)
+    (let ((text (format nil "[~{~d~^,~}]" (loop for i below 5000 collect i))))
+      (ok (string= text (source-text (make-string-input-stream text))))
+      (ok (= 5000 (length (with-input-from-string (s text) (decode s)))))
+      (ok (equalp #(#(1) #(2)) (with-input-from-string (s "[1] [2]") (decode-all s)))))))

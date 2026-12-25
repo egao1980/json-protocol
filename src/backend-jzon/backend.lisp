@@ -81,37 +81,61 @@ signalled and returns the limit's kind and value."
                                                   :limit ,kind :value ,value)))))
          ,@body))))
 
+(defun %build-value (next-event policy)
+  "One value from the events NEXT-EVENT returns as (values EVENT VALUE), with
+jzon's event names and scalars already converted. Members are stored through
+STORE-MEMBER under :DUPLICATE-KEYS POLICY. :EOF at the end of input, or when
+an end event closes no open container. The one value builder of DECODE and
+PARSE-NEXT-ELEMENT (#104)."
+  ;; STACK: open containers, innermost first, as (:array . reversed elements)
+  ;; or (object . pending name).
+  (let ((stack nil))
+    (loop
+      (multiple-value-bind (event value) (funcall next-event)
+        (flet ((add (v)
+                 (let ((top (first stack)))
+                   (cond ((null top) (return v))
+                         ((eq (car top) :array) (push v (cdr top)))
+                         (t (store-member (car top) (cdr top) v policy))))))
+          (ecase event
+            ((nil) (return :eof))
+            (:value (add value))
+            (:begin-array (push (cons :array nil) stack))
+            (:begin-object (push (cons (make-hash-table :test #'equal) nil) stack))
+            (:object-key
+             (unless stack
+               (error 'json-parse-error :message "no JSON value at an object name"))
+             (setf (cdr (first stack)) value))
+            ((:end-array :end-object)
+             (let ((top (pop stack)))
+               (cond ((null top) (return :eof))
+                     ((eq (car top) :array) (add (coerce (nreverse (cdr top)) 'vector)))
+                     (t (add (car top))))))))))))
+
 (defun %parse-members (text policy max-string-length max-depth)
   "Build one value from Jzon events, before a hash table collapses repeated names."
-  ;; The stack holds objects and reversed lists of array elements. A pending
-  ;; name sits immediately above its object until its entire value is read.
-  (let ((stack nil) (root nil) (depth 0)
+  (let ((depth 0)
         (limit (min (or max-depth #xffff) #xffff)))
-    (flet ((attach (value)
-             (cond ((null stack) (setf root value))
-                   ((stringp (first stack))
-                    (let ((name (pop stack)))
-                      (store-member (first stack) name value policy)))
-                   (t (push value (first stack))))))
-      (%with-jzon-errors (:limit (values :max-string-length max-string-length))
-        (com.inuoe.jzon:with-parser
-            (parser text :max-string-length (%jzon-max-string-length max-string-length))
-          (loop
-            (multiple-value-bind (event value) (com.inuoe.jzon:parse-next parser)
-              (when (and (eql max-string-length 0) (stringp value))
-                (check-decode-limits value :max-string-length 0))
-              (ecase event
-                ((nil) (return root))
-                ((:begin-object :begin-array)
-                 (when (> (incf depth) limit)
-                   (error 'json-parse-limit-error
-                          :limit :max-depth :value limit
-                          :message (format nil "max-depth ~D exceeded" limit)))
-                 (push (when (eq event :begin-object) (make-hash-table :test #'equal)) stack))
-                (:object-key (push value stack))
-                (:value (attach (%jzon-scalar value)))
-                (:end-object (decf depth) (attach (pop stack)))
-                (:end-array (decf depth) (attach (coerce (nreverse (pop stack)) 'vector)))))))))))
+    (%with-jzon-errors (:limit (values :max-string-length max-string-length))
+      (com.inuoe.jzon:with-parser
+          (parser text :max-string-length (%jzon-max-string-length max-string-length))
+        (flet ((next ()
+                 (multiple-value-bind (event value) (com.inuoe.jzon:parse-next parser)
+                   (when (and (eql max-string-length 0) (stringp value))
+                     (check-decode-limits value :max-string-length 0))
+                   (case event
+                     ((:begin-object :begin-array)
+                      (when (> (incf depth) limit)
+                        (error 'json-parse-limit-error
+                               :limit :max-depth :value limit
+                               :message (format nil "max-depth ~D exceeded" limit))))
+                     ((:end-object :end-array) (decf depth))
+                     (:value (setf value (%jzon-scalar value))))
+                   (values event value))))
+          (let ((root (%build-value #'next policy)))
+            (when (next)
+              (error 'json-parse-error :message "text after the JSON value"))
+            root))))))
 
 (defmethod backend-decode ((backend jzon-backend) source
                            &key max-string-length max-depth

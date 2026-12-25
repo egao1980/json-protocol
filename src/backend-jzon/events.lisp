@@ -121,32 +121,11 @@ EVENT-PARSER-INCOMPLETE gives the JSON-SYNTAX-ERROR after EOF (#93)."
 
 (defmethod serdes-protocol:parse-next-element ((parser json-event-parser) &key)
   "The next value, built from PARSE-NEXT-EVENT: depth and limits are counted
-once, for both read APIs (#34). :EOF at the end of input, or when the read
-ends the open container."
-  ;; STACK: open containers, innermost first, as (:array . reversed elements)
-  ;; or (object . pending name).
-  (let ((stack nil))
-    (loop
-      (multiple-value-bind (event value) (serdes-protocol:parse-next-event parser)
-        (flet ((add (v)
-                 (let ((top (first stack)))
-                   (cond ((null top) (return v))
-                         ((eq (car top) :array) (push v (cdr top)))
-                         (t (setf (gethash (cdr top) (car top)) v))))))
-          (ecase event
-            ((nil) (return :eof))
-            (:value (add value))
-            (:begin-array (push (cons :array nil) stack))
-            (:begin-object (push (cons (make-hash-table :test #'equal) nil) stack))
-            (:object-key
-             (unless stack
-               (error 'json-parse-error :message "no JSON value at an object name"))
-             (setf (cdr (first stack)) value))
-            ((:end-array :end-object)
-             (let ((top (pop stack)))
-               (cond ((null top) (return :eof))
-                     ((eq (car top) :array) (add (coerce (nreverse (cdr top)) 'vector)))
-                     (t (add (car top))))))))))))
+once, for both read APIs (#34). Repeated names follow *JSON-DUPLICATE-KEYS*,
+as in DECODE (#104). :EOF at the end of input, or when the read ends the open
+container."
+  (%build-value (lambda () (serdes-protocol:parse-next-event parser))
+                *json-duplicate-keys*))
 
 ;; jzon closes the file it opened for a pathname; a caller's stream stays open.
 (defmethod serdes-protocol:close-event-parser ((parser json-event-parser))
