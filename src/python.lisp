@@ -11,67 +11,6 @@
 ;;; repr (shortest round trip, 1e-05, 1e+16, -0.0), NaN / Infinity when
 ;;; ALLOW-NAN, \uXXXX in lowercase hex with surrogate pairs above the BMP.
 
-(defun float-special (x)
-  "NIL for a finite float X, else :NAN, :INFINITY or :-INFINITY. JSON has
-no text for the last three: backends signal JSON-ENCODE-ERROR for them."
-  (flet ((nan-p (x)
-           #+sbcl (sb-ext:float-nan-p x)
-           #+ecl (ext:float-nan-p x)
-           #-(or sbcl ecl) (/= x x))
-         (infinity-p (x)
-           ;; A comparison never overflows; (= x (* 2 x)) does on the
-           ;; largest finite floats where float traps are enabled.
-           (> (abs x) most-positive-long-float)))
-    (cond ((nan-p x) :nan)
-          ((infinity-p x) (if (plusp x) :infinity :-infinity)))))
-
-(defun %py-shortest-digits (x format digits point)
-  "Fewest leading digits of DIGITS / POINT, rounded half up, that read back
-as X (a FORMAT float); DIGITS / POINT when none shorter does."
-  (flet ((rounded (k)
-           (let* ((n (parse-integer digits :end k))
-                  (n (if (char>= (char digits k) #\5) (1+ n) n))
-                  (s (format nil "~D" n))
-                  (p (if (> (length s) k) (1+ point) point))
-                  (end (1+ (or (position #\0 s :test-not #'char= :from-end t) -1))))
-             (values (subseq s 0 end) p)))
-         (reads-back-p (d p)
-           (with-standard-io-syntax
-               (let ((*read-eval* nil))
-                 (eql x (handler-case
-                            (read-from-string
-                             (format nil "0.~A~A~D" d (if (eq format 'single-float) "f" "d") p))
-                          ;; A rounding past the largest float does not read back.
-                          ((or reader-error arithmetic-error) () nil)))))))
-    (loop for k from 1 below (length digits)
-          do (multiple-value-bind (d p) (rounded k)
-               (when (reads-back-p d p)
-                 (return-from %py-shortest-digits (values d p)))))
-    (values digits point)))
-
-(defun %py-float-digits (x)
-  "Shortest round-trip decimal digits of positive finite non-zero float X:
-DIGITS (no leading or trailing zeros) and POINT, with X = 0.DIGITS * 10^POINT.
-Read off the printer, then shortened: printers are not always shortest
-(ECL and SBCL 2.6.7 print denormals such as 5e-324 with 17 digits),
-so the shortest rounding that reads back as X wins."
-  (let* ((format (if (typep x 'single-float) 'single-float 'double-float))
-         (text (with-standard-io-syntax
-                   (let ((*read-default-float-format* format))
-                     (prin1-to-string x))))
-         (epos (position-if (lambda (c) (find c "eEdDfFsSlL")) text))
-         (mantissa (subseq text 0 epos))
-         (exponent (if epos (parse-integer text :start (1+ epos)) 0))
-         (dot (position #\. mantissa))
-         (int-part (if dot (subseq mantissa 0 dot) mantissa))
-         (digits (concatenate 'string int-part (if dot (subseq mantissa (1+ dot)) "")))
-         (point (+ (length int-part) exponent))
-         (start (or (position #\0 digits :test-not #'char=) (length digits)))
-         (end (1+ (or (position #\0 digits :test-not #'char= :from-end t) -1))))
-    (%py-shortest-digits x format
-                         (subseq digits start (max start end))
-                         (- point start))))
-
 (defun %py-write-float (x stream allow-nan)
   "Write float X as Python's repr: fixed notation for 1e-4 <= |X| < 1e16
 (always with a fractional part), else d[.ddd]e±XX."
@@ -91,27 +30,9 @@ so the shortest rounding that reads back as X wins."
     (write-char #\- stream))
   (when (zerop x)
     (return-from %py-write-float (write-string "0.0" stream)))
-  (multiple-value-bind (digits point) (%py-float-digits (abs x))
-    (let ((n (length digits)))
-      (cond ((or (<= point -4) (> point 16))
-             (write-char (char digits 0) stream)
-             (when (> n 1)
-               (write-char #\. stream)
-               (write-string digits stream :start 1))
-             (let ((e (1- point)))
-               (format stream "e~:[+~;-~]~2,'0D" (minusp e) (abs e))))
-            ((<= point 0)
-             (write-string "0." stream)
-             (loop repeat (- point) do (write-char #\0 stream))
-             (write-string digits stream))
-            ((>= point n)
-             (write-string digits stream)
-             (loop repeat (- point n) do (write-char #\0 stream))
-             (write-string ".0" stream))
-            (t
-             (write-string digits stream :end point)
-             (write-char #\. stream)
-             (write-string digits stream :start point))))))
+  (multiple-value-bind (digits point) (%shortest-digits (abs x) :min-digits 1 :closest t)
+    (%write-float-digits digits point stream
+                         :fixed-low -3 :fixed-high 16 :exponent-style :python)))
 
 (defun write-json-string (string stream &key ensure-ascii (hex-case :lower))
   "Write STRING to STREAM as a JSON string, the form every compact backend and

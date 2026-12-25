@@ -308,48 +308,6 @@ a number outside the double range, JSON-PARSE-ERROR."
 
 ;;; Numbers out
 
-(defun %shortest-digits (x)
-  "DIGITS (no leading or trailing zeros) and POINT, X = 0.DIGITS * 10^POINT,
-for positive finite X: the fewest digits, at least 2, that read back as X.
-When two such candidates exist, a double takes the closer one (ties to even),
-a single the lower one: jzon's Schubfach output, checked on random floats of
-both formats. Exact, in integers and rationals."
-  (multiple-value-bind (f e) (integer-decode-float x)
-    (let* ((single (typep x 'single-float))
-           (precision (float-digits x))
-           (min-exponent (if single -149 -1074))
-           (v (* f (expt 2 e)))
-           (up (/ (expt 2 e) 2))
-           ;; Below a power of two the gap to the next lower float is half as wide.
-           (down (if (and (= f (expt 2 (1- precision))) (> e min-exponent)) (/ up 2) up))
-           (low (- v down))
-           (high (+ v up))
-           (inclusive (evenp f))
-           (point (let ((k (floor (log (float x 1d0) 10d0))))
-                    (loop while (>= v (expt 10 (1+ k))) do (incf k))
-                    (loop while (< v (expt 10 k)) do (decf k))
-                    (1+ k))))
-      (flet ((inside-p (c) (if inclusive (<= low c high) (< low c high))))
-        (loop for length from 2 ; Schubfach: never fewer than 2 (4.9e-324, not 5e-324)
-              do (let* ((scale (expt 10 (- point length)))
-                        (lower (floor v scale))
-                        (upper (1+ lower))
-                        (lower-p (inside-p (* lower scale)))
-                        (upper-p (inside-p (* upper scale))))
-                   (when (or lower-p upper-p)
-                     (let* ((c (cond ((and lower-p upper-p (not single))
-                                      (let ((dl (- v (* lower scale))) (du (- (* upper scale) v)))
-                                        (cond ((< dl du) lower)
-                                              ((> dl du) upper)
-                                              ((evenp lower) lower)
-                                              (t upper))))
-                                     (lower-p lower)
-                                     (t upper)))
-                            (s (format nil "~D" c))
-                            (end (1+ (position #\0 s :test-not #'char= :from-end t))))
-                       (return (values (subseq s 0 end)
-                                       (if (> (length s) length) (1+ point) point)))))))))))
-
 (defun %write-json-float (x stream)
   "Write float X as jzon does: fixed notation for 1e-3 <= |X| < 1e7, else
 d.ddde-N, always a fraction digit. Infinities and NaN signal JSON-ENCODE-ERROR."
@@ -361,27 +319,8 @@ d.ddde-N, always a fraction digit. Infinities and NaN signal JSON-ENCODE-ERROR."
   (if (zerop x)
       (write-string "0.0" stream)
       (multiple-value-bind (digits point) (%shortest-digits (abs x))
-        (let ((n (length digits)))
-          (cond ((not (<= -2 point 7))
-                 (write-char (char digits 0) stream)
-                 (write-char #\. stream)
-                 (if (> n 1)
-                     (write-string digits stream :start 1)
-                     (write-char #\0 stream))
-                 (write-char #\e stream)
-                 (format stream "~D" (1- point)))
-                ((<= point 0)
-                 (write-string "0." stream)
-                 (loop repeat (- point) do (write-char #\0 stream))
-                 (write-string digits stream))
-                ((< point n)
-                 (write-string digits stream :end point)
-                 (write-char #\. stream)
-                 (write-string digits stream :start point))
-                (t
-                 (write-string digits stream)
-                 (loop repeat (- point n) do (write-char #\0 stream))
-                 (write-string ".0" stream)))))))
+        (%write-float-digits digits point stream
+                             :fixed-low -2 :fixed-high 7 :exponent-style :jzon))))
 
 ;;; Writer
 

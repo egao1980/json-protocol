@@ -127,6 +127,17 @@
     (ok (string= "[1.7976931348623157e+308]"
                  (encode (vector most-positive-double-float) :style :python)))))
 
+(deftest python-style-float-ties
+  ;; json-protocol#106: two shortest candidates equally close take the even
+  ;; one, as CPython's repr does (json.dumps(-1733099691197917.25)). The
+  ;; printer route rounded half up. Singles follow the same rule.
+  (ok (string= "-1733099691197917.2" (encode -1733099691197917.25d0 :style :python)))
+  (ok (string= "-564824581761551.2" (encode -564824581761551.25d0 :style :python)))
+  (ok (string= "1444123.2" (encode 1444123.25f0 :style :python)))
+  (ok (string= "5e-324" (encode 4.9406564584124654d-324 :style :python)))
+  (ok (string= "4.9e-324" (encode 4.9406564584124654d-324 :style :compact))
+      "compact keeps two digits"))
+
 (deftest-parametrize encode-float-overflow
     ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
   ;; json-protocol#102: a ratio past the double range is a json-encode-error

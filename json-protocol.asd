@@ -13,6 +13,7 @@
   :components ((:file "package")
                (:file "conditions")
                (:file "mapping")
+               (:file "float")
                (:file "python")
                (:file "protocol")
                (:file "partial")
