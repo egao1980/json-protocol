@@ -36,7 +36,9 @@ intermediate hash-table, and nothing outside the mapping reaches jzon."
          (map nil (lambda (x) (%write writer x)) value))))))
 
 (defun %stringify (value stream)
-  (com.inuoe.jzon:with-writer (writer :stream stream)
+  ;; No jzon depth cap (its default is 128): *JSON-MAX-DEPTH* bounds every
+  ;; writer in CALL-WITH-JSON-VALUE (#103).
+  (com.inuoe.jzon:with-writer (writer :stream stream :max-depth nil)
     (%write writer value)))
 
 (declaim (inline %jzon-scalar))

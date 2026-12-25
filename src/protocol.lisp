@@ -34,12 +34,6 @@ this variable NIL.")
 limit (the default). JSON-RPC peers (ACP, MCP) carry whole files and tool
 results, so the protocol sets no cap; bind this to cap untrusted input.")
 
-(defvar *json-max-depth* 512
-  "Deepest array/object nesting DECODE accepts, or NIL for no limit. The
-default, 512, stops hostile input before any recursion; with NIL a backend
-may still have a cap (jzon's is 65535), and a recursive parser (yason) may
-exhaust the stack on very deep input.")
-
 (defvar *json-max-number-length* 4300
   "Longest number token (characters, sign and exponent included) DECODE
 accepts, or NIL for no limit. The default is Python's int_max_str_digits:
@@ -125,23 +119,28 @@ numbers itself takes MAX-NUMBER-LENGTH from *JSON-MAX-NUMBER-LENGTH*."
   "Signal JSON-PARSE-LIMIT-ERROR when decoded VALUE holds a string (member
 name or value) longer than MAX-STRING-LENGTH, or nests arrays/objects deeper
 than MAX-DEPTH. NIL means no limit. Returns VALUE. For backends whose parser
-has no limits of its own."
+has no limits of its own. Walks VALUE with a list of pending values, not
+recursion, so a deep value needs no stack (#103)."
   (when (or max-string-length max-depth)
-    (labels ((str (s)
-               (when (and max-string-length (> (length s) max-string-length))
-                 (%limit-error :max-string-length max-string-length)))
-             (walk (v depth)
-               (cond ((stringp v) (str v))
-                     ((or (hash-table-p v) (vectorp v))
-                      (when (and max-depth (> (1+ depth) max-depth))
-                        (%limit-error :max-depth max-depth))
-                      (if (hash-table-p v)
-                          (maphash (lambda (k x)
-                                     (when (stringp k) (str k))
-                                     (walk x (1+ depth)))
-                                   v)
-                          (loop for x across v do (walk x (1+ depth))))))))
-      (walk value 0)))
+    (flet ((check-string (s)
+             (when (and max-string-length (> (length s) max-string-length))
+               (%limit-error :max-string-length max-string-length))))
+      ;; PENDING holds (value . depth), depth counting the arrays and
+      ;; objects around the value.
+      (let ((pending (list (cons value 0))))
+        (loop while pending
+              do (destructuring-bind (v . depth) (pop pending)
+                   (cond ((stringp v) (check-string v))
+                         ((or (hash-table-p v) (vectorp v))
+                          (when (and max-depth (> (1+ depth) max-depth))
+                            (%limit-error :max-depth max-depth))
+                          (if (hash-table-p v)
+                              (maphash (lambda (k x)
+                                         (when (stringp k) (check-string k))
+                                         (push (cons x (1+ depth)) pending))
+                                       v)
+                              (loop for x across v
+                                    do (push (cons x (1+ depth)) pending))))))))))
   value)
 
 (defun %number-limit-error (limit)

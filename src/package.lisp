@@ -65,6 +65,7 @@
            #:builtin-backend
            #:make-builtin-backend
            #:use-builtin-backend
-           #:decode-all))
+           #:decode-all
+           #:json-encode-limit-error))
 
 (in-package #:json-protocol)

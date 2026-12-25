@@ -5,9 +5,15 @@
 ;;; an object's members, and keep only how they write them (#68).
 
 (defun %proper-list-p (value)
-  (loop for tail = value then (cdr tail)
-        while (consp tail)
-        finally (return (null tail))))
+  "True when VALUE is a proper list; a circular list is not (#103)."
+  (loop for slow = value then (cdr slow)
+        for fast = value then (cddr fast)
+        for started = nil then t
+        do (cond ((null fast) (return t))
+                 ((atom fast) (return nil))
+                 ((null (cdr fast)) (return t))
+                 ((atom (cdr fast)) (return nil))
+                 ((and started (eq fast slow)) (return nil)))))
 
 (defun %alist-p (value)
   "True when VALUE is a non-empty proper list of conses whose cars are
@@ -193,27 +199,56 @@ when none is bound."
 (defmethod json-value ((object standard-object))
   (%slot-members object))
 
+(defvar *json-max-depth* 512
+  "Deepest array/object nesting DECODE accepts and ENCODE writes, or NIL for
+no limit. The default, 512, stops hostile input before any recursion; with
+NIL a backend may still have a cap (jzon's is 65535), and a recursive parser
+or writer may exhaust the stack on very deep values. ENCODE signals
+JSON-ENCODE-LIMIT-ERROR past it; a value that contains itself signals
+JSON-CIRCULAR-VALUE-ERROR with or without a limit.")
+
 (defvar *json-value-path* '()
-  "Values outside the mapping being written, innermost first: a value met
-again inside itself is circular.")
+  "Values being written whose members are being written, innermost first:
+arrays, objects and values outside the mapping. A value met again inside
+itself is circular.")
+
+(defvar *json-encode-depth* 0
+  "Arrays and objects open around the value being written.")
+
+(defun %encode-depth-error (max-depth)
+  (error 'json-encode-limit-error
+         :limit :max-depth :value max-depth
+         :message (format nil "max-depth ~d exceeded" max-depth)))
 
 (defun call-with-json-value (function value)
   "Call FUNCTION with VALUE when JSON-KIND covers it, else with what
 JSON-VALUE gives in its place, repeated until JSON-KIND covers it. Writers
-call it on every value and write the members of the result inside FUNCTION,
-so a value that contains itself signals JSON-CIRCULAR-VALUE-ERROR (restart
-USE-VALUE) instead of recursing forever. Returns FUNCTION's values."
+call it on every value and write the members of the result inside FUNCTION.
+An array or object, or a value outside the mapping, met again inside itself
+signals JSON-CIRCULAR-VALUE-ERROR (restart USE-VALUE) instead of recursing
+forever; arrays and objects nested deeper than *JSON-MAX-DEPTH* signal
+JSON-ENCODE-LIMIT-ERROR (#103). Returns FUNCTION's values."
   (let ((path *json-value-path*))
-    (loop until (json-kind value)
-          do (if (member value path :test #'eq)
-                 (setf value (unsupported-value value :class 'json-circular-value-error))
-                 (let ((next (json-value value)))
-                   (push value path)
-                   (setf value (if (eq next value) (unsupported-value value) next)))))
-    (if (eq path *json-value-path*)
-        (funcall function value)
-        (let ((*json-value-path* path))
-          (funcall function value)))))
+    (loop
+      (let ((kind (json-kind value)))
+        (cond ((member kind '(:null :true :false :string :number))
+               (return (if (eq path *json-value-path*)
+                           (funcall function value)
+                           (let ((*json-value-path* path))
+                             (funcall function value)))))
+              ((member value path :test #'eq)
+               (setf value (unsupported-value value :class 'json-circular-value-error)))
+              (kind
+               (let ((max-depth *json-max-depth*))
+                 (when (and max-depth (>= *json-encode-depth* max-depth))
+                   (%encode-depth-error max-depth)))
+               (return (let ((*json-value-path* (cons value path))
+                             (*json-encode-depth* (1+ *json-encode-depth*)))
+                         (funcall function value))))
+              (t
+               (let ((next (json-value value)))
+                 (push value path)
+                 (setf value (if (eq next value) (unsupported-value value) next)))))))))
 
 (defmacro with-json-value ((var value) &body body)
   "Run BODY with VAR bound to VALUE as CALL-WITH-JSON-VALUE gives it: a value

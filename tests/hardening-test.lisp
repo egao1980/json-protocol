@@ -279,3 +279,81 @@
         ;; A third-party backend's condition is the cause; the built-in
         ;; backend has none to carry.
         (ok (json-error-cause e))))))
+
+;;; #103: encode stops at the depth limit and at a container that
+;;; contains itself, on every backend and style, without exhausting the stack.
+
+(defun %nested-lists (depth)
+  "DEPTH lists, each the only element of the one around it."
+  (let ((v nil))
+    (dotimes (i depth v) (setf v (list v)))))
+
+(defun %nested-vectors (depth)
+  (let ((v #()))
+    (dotimes (i (1- depth) v) (setf v (vector v)))))
+
+(defun %self-containing (kind)
+  (ecase kind
+    (:vector (let ((v (vector 1 nil))) (setf (aref v 1) v) v))
+    (:list (let ((l (list 1 nil))) (setf (second l) l) l))
+    (:hash-table (let ((h (make-hash-table :test #'equal)))
+                   (setf (gethash "self" h) (vector h))
+                   h))))
+
+(deftest-parametrize encode-depth-and-cycles
+    ((backend style)
+     :ids ("builtin" "jzon" "yason" "python")
+     (:builtin :compact) (:jzon :compact) (:yason :compact) (:builtin :python))
+  (with-backend (backend)
+    (flet ((enc (v) (encode v :style style)))
+      (dolist (kind '(:vector :list :hash-table))
+        (let* ((v (%self-containing kind))
+               (e (%within-1s (%condition-of (lambda () (enc v))))))
+          (ok (typep e 'json-circular-value-error) (format nil "~(~a~) cycle" kind))
+          (ok (typep e 'json-encode-error))
+          (ok (eq v (json-error-datum e)))))
+      ;; USE-VALUE writes another value where the cycle closes.
+      (ok (equal (enc (vector 1 :null))
+                 (handler-bind ((json-circular-value-error
+                                  (lambda (c) (declare (ignore c)) (use-value :null))))
+                   (enc (%self-containing :vector)))))
+      ;; A cycle is caught with no depth limit too.
+      (let ((*json-max-depth* nil))
+        (ok (typep (%condition-of (lambda () (enc (%self-containing :list))))
+                   'json-circular-value-error)))
+      ;; Deep values stop at *JSON-MAX-DEPTH* (512) with a limit error.
+      (let ((e (%within-1s (%condition-of (lambda () (enc (%nested-lists 200000)))))))
+        (ok (typep e 'json-encode-limit-error))
+        (ok (typep e 'json-limit-error))
+        (ok (typep e 'json-encode-error))
+        (ok (eq :max-depth (json-limit-error-limit e)))
+        (ok (eql 512 (json-limit-error-value e))))
+      (ok (= 512 (%flat-depth (decode (enc (%nested-vectors 512))))))
+      (ok (typep (%condition-of (lambda () (enc (%nested-vectors 513))))
+                 'json-encode-limit-error))
+      (let ((*json-max-depth* 3))
+        (ok (string= "[[[]]]" (remove #\Space (enc (%nested-vectors 3)))))
+        (ok (eql 3 (json-limit-error-value
+                    (%condition-of (lambda () (enc (%nested-vectors 4))))))))
+      ;; The same value twice, side by side, is not a cycle.
+      (let ((x (vector 1)))
+        (ok (string= "[[1],[1]]" (remove #\Space (enc (vector x x)))))))))
+
+(deftest-parametrize encode-circular-list-tail
+    ((backend) :ids ("builtin" "jzon" "yason") (:builtin) (:jzon) (:yason))
+  ;; A list whose tail comes back to itself is no proper list: it has no
+  ;; mapping, and JSON-KIND returns instead of walking it forever.
+  (with-backend (backend)
+    (let ((l (list 1 2)))
+      (setf (cdr (last l)) l)
+      (ok (null (%within-1s (json-kind l))))
+      (ok (typep (%within-1s (%condition-of (lambda () (encode l))))
+                 'json-unsupported-value-error)))))
+
+(deftest check-decode-limits-deep
+  ;; The walk needs no stack: a deep value with only a string limit.
+  (let ((v "x"))
+    (dotimes (i 200000) (setf v (vector v)))
+    (ok (eq v (%within-1s (check-decode-limits v :max-string-length 10))))
+    (ok (eq :max-string-length
+            (%limit-kind-of (lambda () (check-decode-limits v :max-string-length 0)))))))
