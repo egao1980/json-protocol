@@ -342,10 +342,11 @@ signals JSON-ENCODE-ERROR. transformers' tojson is
                               (first python))))
     (flet ((run (s)
              (if (or python (eq style :python))
-                 (apply #'write-python-json value s
-                        (loop for (key option) on options by #'cddr
-                              unless (member key '(:stream :style))
-                                collect key and collect option))
+                 (with-json-translation (json-encode-error :prefix "JSON encode failed")
+                   (apply #'write-python-json value s
+                          (loop for (key option) on options by #'cddr
+                                unless (member key '(:stream :style))
+                                  collect key and collect option)))
                  (backend-encode (%backend) value :stream s))))
       (if stream
           (progn (run stream) (values))

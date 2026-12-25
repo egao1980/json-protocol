@@ -126,3 +126,15 @@
                  (encode most-negative-double-float :style :python)))
     (ok (string= "[1.7976931348623157e+308]"
                  (encode (vector most-positive-double-float) :style :python)))))
+
+(deftest-parametrize encode-float-overflow
+    ((backend) :ids ("jzon" "yason" "builtin") (:jzon) (:yason) (:builtin))
+  ;; json-protocol#102: a ratio past the double range is a json-encode-error
+  ;; in both styles, with the arithmetic error as cause.
+  (with-backend (backend)
+    (dolist (options '(() (:style :python) (:sort-keys t)))
+      (let ((c (handler-case (apply #'encode (/ (expt 10 400) 3) options)
+                 (error (e) e))))
+        (ok (typep c 'json-encode-error) (format nil "json-encode-error with ~s" options))
+        (ok (typep (json-error-cause c) 'arithmetic-error)
+            (format nil "arithmetic cause with ~s" options))))))
