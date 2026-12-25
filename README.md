@@ -146,7 +146,13 @@ its `:type` is `boolean`, `[]` when `list`, else `null`. No bound slots:
 `{}`. Slot values go through the mapping like any other value (an alist
 slot is an object). An object that contains itself signals
 `json-circular-value-error` (a `json-unsupported-value-error`, same
-restart).
+restart), and so does an array or object that contains itself (0.21.0).
+
+**Encode limits** (0.21.0, #103): arrays and objects nest at most
+`*json-max-depth*` deep (512, as for `decode`; `nil` lifts it). Past it
+every backend and style signals `json-encode-limit-error` (a
+`json-encode-error` and a `json-limit-error`, limit `:max-depth`), so a
+deep value never exhausts the stack.
 
 Changes for jzon callers: complex numbers and functions were `{}`, dotted
 lists a `type-error`; values in slots were written by jzon's own rules
@@ -180,6 +186,10 @@ A method may return any value; one still outside the mapping goes through
 **Python `json.dumps` output (`:style :python`):** Both backends use `write-python-json`. Starting in `json-protocol` 0.3.3, `:ensure-ascii nil` leaves ordinary Unicode characters intact and still escapes lone surrogates as `\uXXXX` in keys and values so the output remains valid UTF-8. Options take `json.dumps` defaults. With no `:style`, any of them selects the Python style; with an explicit `:style :compact` one of them signals `json-encode-error` (0.11.0; `:false-nil` is gone too). With `:stream`, `encode` writes and returns no values in both styles. The options: `:indent` (NIL, an integer or a string), `:item-separator` / `:key-separator` (`", "` and `": "`; `","` with `:indent`), `:ensure-ascii` (T; `\uXXXX`, surrogate pairs above the BMP), `:sort-keys` (code point order), `:allow-nan` (T: `NaN`, `Infinity`). Floats print as Python's `repr` (`1.0`, `1e-05`, `1e+16`, `-0.0`). `encode-to-octets` takes the same options. Tests compare against frozen `json.dumps` output (`tools/gen-python-dumps.py`).
 
 **Surrogates (`\uXXXX` escapes):** a high + low surrogate pair decodes to its code point in planes 1–16, on every backend. A lone surrogate escape, high or low (`"abc\ud83d"`, which Chrome and other JS engines send when a string cuts an emoji in half), decodes to its own code point, as Python's `json.loads` and `JSON.parse` do; on a Lisp without surrogate characters it becomes U+FFFD. Encoding writes surrogate characters as `\uXXXX` escapes, as `JSON.stringify` does, so the output stays valid UTF-8 and decodes back to the same string. On ABCL (`char-code-limit` #x10000) a code point past U+FFFF is its UTF-16 surrogate pair of characters, escaped or raw UTF-8, as `encoding-protocol` 0.12.0 holds it (`encoding-protocol:code-point-string`, `string-code-points`). jzon needs `com.inuoe.jzon` 1.1.4.4 (egao1980/jzon; #37, #29, #43), yason needs `yason` 0.8.3.2 (egao1980/yason; #39, #43). Tests compare every high surrogate and the lone cases against frozen `json.loads` output (`tools/gen-python-surrogates.py`).
+
+0.21.0 (`json-backend-jzon` 0.13.3):
+
+- `encode` stops at `*json-max-depth*` with `json-encode-limit-error`, and at a container that contains itself with `json-circular-value-error`, on every backend and style (#103). A list whose tail comes back to itself is outside the mapping (`json-unsupported-value-error`); it used to hang. The jzon writer's own cap of 128 is gone. `check-decode-limits` needs no stack.
 
 0.20.0 (`json-backend-jzon` 0.13.2):
 

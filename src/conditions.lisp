@@ -30,6 +30,10 @@ JSON-LIMIT-ERROR-LIMIT), not this text."
 callers that map parse failures (JSON-RPC -32700) keep working, and a
 JSON-LIMIT-ERROR."))
 
+(define-condition json-encode-limit-error (json-encode-error json-limit-error) ()
+  (:documentation "ENCODE met arrays and objects nested deeper than *JSON-MAX-DEPTH*
+(limit :MAX-DEPTH), on every backend and style."))
+
 (define-condition json-duplicate-name-error (json-parse-error)
   ((name :initarg :name :reader json-duplicate-name-error-name
          :documentation "The member name, after decoding escapes."))
@@ -76,8 +80,9 @@ hash-table that name the same member (:a and \"a\")."))
 (define-condition json-circular-value-error (json-unsupported-value-error) ()
   (:report (lambda (c s) (format s "~s contains itself; JSON cannot encode it"
                                  (json-error-datum c))))
-  (:documentation "A value outside the mapping that JSON-VALUE reached again
-while writing its own members (a structure or object that points to itself)."))
+  (:documentation "ENCODE reached a value again while writing its own members: an
+array, object, structure or other object that contains itself. DATUM is that
+value; restart USE-VALUE writes another value where the cycle closes."))
 
 (defun unsupported-value (datum &key (class 'json-unsupported-value-error))
   "Signal CLASS, a JSON-UNSUPPORTED-VALUE-ERROR, for DATUM. Restart USE-VALUE
