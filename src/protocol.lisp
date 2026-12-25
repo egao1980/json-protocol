@@ -78,8 +78,9 @@ reference for every value, text and condition kind. No state."))
    compact output. See ENCODE."))
 
 (defvar *json-duplicate-keys* :backend
-  "Default treatment of repeated object names in DECODE, DECODE-OCTETS and
-BACKEND-DECODE. One of :BACKEND (native behavior), :FIRST, :LAST or :ERROR.")
+  "Default treatment of repeated object names in DECODE, DECODE-OCTETS,
+BACKEND-DECODE and the event parser's PARSE-NEXT-ELEMENT. One of :BACKEND
+(native behavior), :FIRST, :LAST or :ERROR.")
 
 (defgeneric backend-decode (backend source &key max-string-length max-depth duplicate-keys)
   (:documentation "Decode SOURCE (string, octet-vector, or character stream) to Lisp.

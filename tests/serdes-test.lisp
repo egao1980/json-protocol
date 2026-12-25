@@ -46,6 +46,25 @@
     (ok (eq :null (second (third events))))
     (ok (eq :end-array (first (car (last events)))))))
 
+(deftest-parametrize event-parser-element-duplicate-keys
+    ((policy expected) :ids ("first" "last" "backend" "error")
+     (:first 1) (:last 2) (:backend 2) (:error :error))
+  ;; json-protocol#104: PARSE-NEXT-ELEMENT follows *JSON-DUPLICATE-KEYS* as DECODE does.
+  (%ensure-jzon)
+  (let ((*json-duplicate-keys* policy))
+    (flet ((element (text)
+             (serdes-protocol:with-event-parser (p text :format :json)
+               (gethash "a" (serdes-protocol:parse-next-element p)))))
+      (if (eq expected :error)
+          (progn
+            (ok (signals (element "{\"a\":1,\"a\":2}") 'json-duplicate-name-error))
+            (ok (signals (element "[{\"a\":1,\"a\":2}]") 'json-duplicate-name-error)
+                "nested object"))
+          (progn
+            (ok (eql expected (element "{\"a\":1,\"a\":2}")))
+            (ok (eql expected (gethash "a" (decode "{\"a\":1,\"a\":2}")))
+                "same as decode"))))))
+
 (deftest event-parser-octets-always-utf-8
   (%ensure-jzon)
   (let ((wire (make-array 4 :element-type '(unsigned-byte 8)
