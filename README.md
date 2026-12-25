@@ -187,6 +187,31 @@ A method may return any value; one still outside the mapping goes through
 (json-protocol:encode '(("b" . 1) ("a" . 2)) :sort-keys t) ; => "{\"a\": 2, \"b\": 1}"
 ```
 
+## Several texts
+
+`decode-all` (0.18.0, #88) reads a source that holds several JSON texts
+one after another and returns them as a fresh simple-vector, in order.
+
+```lisp
+(json-protocol:decode-all (format nil "{~%  \"a\": 1~%}~%{\"b\": 2}~%"))
+;; → #(#<hash-table "a"→1> #<hash-table "b"→2>)
+(json-protocol:decode-all "")          ; → #()
+(json-protocol:decode-all "1 2 [3]")   ; → #(1 2 #(3))
+(json-protocol:decode-all "[1] x")     ; json-syntax-error, position 4, line 1, column 4
+```
+
+- Sources as `decode`: string, UTF-8 octets, character stream (read to its end).
+- Between texts: JSON whitespace only (space, tab, CR, LF), any amount or none.
+  `{}[1]"a"` is three texts. Two numbers or literals need whitespace:
+  `12` is one number, `1-2` and `truefalse` are errors. A comma, a BOM or a
+  record separator between texts is a syntax error.
+- Each element is what `decode` gives for that text on the same backend.
+- `:max-depth`, `:max-number-length`, `:max-string-length` and
+  `:duplicate-keys` default and apply as in `decode`, per text.
+- A malformed text or trailing garbage signals `json-syntax-error`; position,
+  line and column count in the whole source, `eof-p` is true when the source
+  ends inside a text. No `close-document` restart, no `:partial`.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

@@ -41,13 +41,17 @@ value, then the closers of the open collections."
 
 (declaim (inline %scan-json))
 
-(defun %scan-json (text max-depth max-number-length truncated)
-  "Body of %SCAN-JSON-TEXT over a simple string. One pass, no recursion."
+(defun %scan-json (text max-depth max-number-length truncated &optional (start 0) one-value)
+  "Body of %SCAN-JSON-TEXT over a simple string. One pass, no recursion.
+START: where to begin. ONE-VALUE true: return the end index of the first
+value at or after START as soon as it is whole, in place of scanning on;
+positions in a %CUT are indexes into TEXT either way (#88)."
   (declare (type simple-string text)
+           (type fixnum start)
            (type (or null fixnum) max-depth max-number-length))
   (let ((n (length text))
-        (i 0)
-        (safe 0)
+        (i start)
+        (safe start)
         ;; :root :first-elem :elem :first-key :key :colon :member-value :after :done
         (state :root)
         (stack (make-array 16 :element-type 'base-char :fill-pointer 0 :adjustable t)))
@@ -64,6 +68,8 @@ value, then the closers of the open collections."
                             :safe safe :string-end string-end
                             :closers (coerce (reverse stack) 'simple-string))))
              (value-done (end)
+               (when (and one-value (zerop (fill-pointer stack)))
+                 (return-from %scan-json end))
                (setf i end
                      safe end
                      state (if (zerop (fill-pointer stack)) :done :after)))
@@ -277,3 +283,74 @@ backends whose parser cannot close a document itself (event parsers)."
       (when (and incomplete (null closed))
         (error incomplete))
       (values closed incomplete))))
+
+(defun %scan-json-value (text start max-depth max-number-length)
+  "The end index in TEXT, a simple string, of the JSON value that starts at
+START, or the %CUT where it is malformed or ends early (positions in TEXT).
+Signals as %SCAN-JSON-TEXT on limits (#88)."
+  (let ((max-depth (and max-depth (min max-depth most-positive-fixnum)))
+        (max-number-length (and max-number-length
+                                (min max-number-length most-positive-fixnum))))
+    (etypecase text
+      ((simple-array character (*))
+       (%scan-json text max-depth max-number-length nil start t))
+      (simple-base-string
+       (%scan-json text max-depth max-number-length nil start t)))))
+
+(defun decode-all (source &key (max-string-length *json-max-string-length*)
+                            (max-depth *json-max-depth*)
+                            (max-number-length *json-max-number-length*)
+                            (duplicate-keys *json-duplicate-keys*))
+  "Every JSON text of SOURCE (string, UTF-8 octet vector or character stream,
+read to its end) as a fresh simple-vector, in source order; #() when SOURCE
+is empty or JSON whitespace only (#88). Texts are separated by any JSON
+whitespace (space, tab, CR, LF) or none: {}[1]\"a\" is three texts, but two
+numbers or literals need whitespace between them (12 is one number, 1-2 and
+truefalse are malformed). Each element is what DECODE gives for that text on
+the same backend (*JSON-BACKEND*, or the built-in backend while it is NIL).
+MAX-STRING-LENGTH, MAX-DEPTH, MAX-NUMBER-LENGTH and DUPLICATE-KEYS default
+and apply as in DECODE, per text. Malformed text, any other character between
+texts (comma, BOM, record separator) and trailing garbage signal
+JSON-SYNTAX-ERROR with position, line and column in the whole source and
+eof-p true when the source ends inside a text; its cause is NIL and no
+SERDES-PROTOCOL:CLOSE-DOCUMENT restart is offered. Texts are checked in
+source order, each scanned (syntax, depth, number length) and then decoded
+(string length, duplicate names), so the first problem met is signalled."
+  (%check-duplicate-keys duplicate-keys)
+  (check-type max-string-length (or null (integer 0)))
+  (check-type max-depth (or null (integer 0)))
+  (check-type max-number-length (or null (integer 0)))
+  (let ((keys (list :duplicate-keys duplicate-keys
+                    :max-string-length max-string-length :max-depth max-depth))
+        (backend (%backend))
+        (elements '())
+        (count 0))
+    (declare (type fixnum count))
+    (multiple-value-bind (text truncated) (%partial-source-text source)
+      (let ((text (if (typep text 'simple-string) text (coerce text 'simple-string)))
+            (i 0)
+            ;; Where a top-level number or literal ended, else NIL.
+            (scalar-end nil))
+        (declare (type simple-string text) (type fixnum i))
+        (flet ((fail (position eof-p message)
+                 (error (%syntax-error-at text position eof-p message nil))))
+          (loop
+            (let ((start (position-if-not #'%json-whitespace-p text :start i)))
+              (when (null start)
+                (when truncated
+                  (fail (length text) t "UTF-8 sequence cut short at end of input"))
+                (return))
+              (let ((c (char text start)))
+                (when (and (eql start scalar-end) (find c "-0123456789tfn"))
+                  (fail start nil (format nil "unexpected character ~s" c)))
+                (let ((end (%scan-json-value text start max-depth max-number-length)))
+                  (when (%cut-p end)
+                    (fail (%cut-position end) (%cut-eof-p end) (%cut-message end)))
+                  (push (let ((*json-max-number-length* max-number-length))
+                          (values (apply #'backend-decode backend
+                                         (subseq text start end) keys)))
+                        elements)
+                  (incf count)
+                  (setf scalar-end (and (not (find c "[{\"")) end)
+                        i end))))))))
+    (make-array count :initial-contents (nreverse elements))))

@@ -64,6 +64,7 @@
            #:close-json-text
            #:builtin-backend
            #:make-builtin-backend
-           #:use-builtin-backend))
+           #:use-builtin-backend
+           #:decode-all))
 
 (in-package #:json-protocol)
