@@ -5,7 +5,7 @@
   :license "MIT"
   :depends-on ((:version "json-protocol" "0.14.0")
                (:version "encoding-protocol" "0.2.0")
-               (:version "yason" "0.8.3.2"))
+               (:version "yason" "0.8.3.3"))
   ;; Own package and version: publish never mounts it onto its siblings.
   :properties (:cl-repo (:provides ("json-backend-yason")))
   :serial t
