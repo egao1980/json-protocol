@@ -55,13 +55,14 @@ jzon reads (#55). A new source kind is a new method."))
 (values TEXT INCOMPLETE). A pathname's file is read and closed here."))
 
 (defmethod %partial-text (source max-depth)
-  (close-json-text source :max-depth max-depth))
+  (close-json-text source :max-depth max-depth :backend (make-jzon-backend)))
 
 (defmethod %partial-text ((source pathname) max-depth)
   ;; Octets, so a UTF-8 sequence cut at the end of the file is a truncation.
   (with-open-file (in source :element-type '(unsigned-byte 8))
     (let ((octets (make-array (file-length in) :element-type '(unsigned-byte 8))))
-      (close-json-text (subseq octets 0 (read-sequence octets in)) :max-depth max-depth))))
+      (close-json-text (subseq octets 0 (read-sequence octets in))
+                       :max-depth max-depth :backend (make-jzon-backend)))))
 
 (defmethod serdes-protocol:backend-make-event-parser
     ((backend json-serdes-backend) source

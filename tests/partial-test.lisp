@@ -192,6 +192,26 @@ when the one it signals offers none, :NONE when it signals none."
   (ok (signals (%strict-events "[1,") 'json-parse-error) "strict events: unchanged")
   (ok (signals (%partial-events "[[[[1" :max-depth 2) 'json-parse-limit-error)))
 
+(deftest partial-events-cause-is-jzon
+  ;; #97: the jzon event parser's cause comes from jzon, whatever
+  ;; *JSON-BACKEND* is bound to.
+  (dolist (backend (list nil (json-backend-yason:make-yason-backend)
+                         (json-backend-jzon:make-jzon-backend)))
+    (let ((*json-backend* backend))
+      (let ((incomplete (second (%partial-events "[1, tru"))))
+        (ok (typep (json-error-cause incomplete) 'com.inuoe.jzon:json-error)
+            (format nil "*json-backend* ~A" (and backend (class-name (class-of backend)))))))))
+
+(deftest close-json-text-backend
+  ;; #97: :BACKEND names whose condition is the cause; default *JSON-BACKEND*.
+  (let ((*json-backend* (json-backend-yason:make-yason-backend)))
+    (flet ((cause (&rest keys)
+             (json-error-cause (nth-value 1 (apply #'close-json-text "[1, tru" keys)))))
+      (ok (typep (cause :backend (json-backend-jzon:make-jzon-backend))
+                 'com.inuoe.jzon:json-error))
+      (ok (null (cause :backend (make-builtin-backend))))
+      (ok (and (cause) (not (typep (cause) 'com.inuoe.jzon:json-error)))))))
+
 (deftest json-events-accept-aliases
   ;; JSON has no anchors: :reference changes nothing.
   (%ensure-jzon)
