@@ -7,7 +7,7 @@ YAML 1.2 is a **superset of JSON**. [`yaml-protocol`](https://github.com/egao198
 | System | Role |
 |--------|------|
 | `json-protocol` | Generics, conditions, `encode` / `decode`, the built-in backend (used while no backend is selected) |
-| `json-backend-jzon` | **Default** once loaded — [com.inuoe.jzon](https://github.com/Zulu-Inuoe/jzon) |
+| `json-backend-jzon` | Selected once loaded, for an application that wants it — [com.inuoe.jzon](https://github.com/Zulu-Inuoe/jzon) |
 | `json-backend-yason` | Alternate — [yason](https://github.com/phmarek/yason) |
 
 OCI **0.3.0** (all three systems; `:style :python` json.dumps output; alist key order guaranteed; octets decode through `encoding-protocol`; no decode size limits by default) — hard-implements [`serdes-protocol`](https://github.com/egao1980/serdes-protocol) `:json` (JSONL + event pull).  
@@ -66,6 +66,7 @@ json-protocol:*json-backend*                ; => NIL, still
 - Duplicate names: `:first`, `:last`, `:error` through `store-member`; the backend's own policy (`:backend`) is `:last`, as jzon.
 - jzon is the reference: the same decoded values (numbers `eql`), the same encoded text and the same condition kinds. Integers of any size; `.` or an exponent gives a `double-float` whatever `*read-default-float-format*` says, rounded exactly; `-0` is `-0.0d0`; a number outside the double range (`1e400`, `1e-400`) is a `json-parse-error`. Floats are written as jzon writes them (`1.0e300`, `4.9e-324`, `0.5` for `1/2`). Malformed text is a `json-syntax-error` with no cause (there is no third-party condition), with `close-document` and `:partial t` as on every backend. Strings: `\uXXXX` pairs combine, a lone surrogate is its own code point. Whitespace is space, tab, CR and LF only; a BOM is a syntax error.
 - Speed: `decode` of a 3.6 MB JSON-shaped document (`%corpus-document 20000`) takes 39 ms, jzon 78 ms (SBCL 2.6.11, arm64, best of 5). The reader uses an explicit stack, so a direct `backend-decode` with `:max-depth nil` does not exhaust the control stack.
+- serdes-protocol (0.22.0, #109): loading `json-protocol` registers `:json`, so `(serdes-protocol:decode "[1]" :format :json)` works with no backend system loaded.
 - Still jzon's: the serdes event parser (`serdes:make-event-parser … :format :json`). `:style :python` does not depend on the backend.
 
 ## Quick use
@@ -76,7 +77,7 @@ json-protocol:*json-backend*                ; => NIL, still
 (stack-json:decode "{\"a\":false}")                 ; nick; "a" → NIL
 ```
 
-**Loading selects little** (`json-protocol` 0.8.0, `json-backend-jzon` 0.8.0): loading jzon sets `*json-backend*` only when it is NIL, and registers `:json` with serdes-protocol without changing `serdes-protocol:*serdes-format*` or `*serdes-backend*`. Select explicitly with `use-jzon-backend`, `use-yason-backend`, `use-json-serdes-backend` or a `let`.
+**Loading selects little** (`json-protocol` 0.8.0, `json-backend-jzon` 0.8.0): loading jzon sets `*json-backend*` only when it is NIL. Loading `json-protocol` registers `:json` with serdes-protocol (0.22.0) without changing `serdes-protocol:*serdes-format*` or `*serdes-backend*`. Select explicitly with `use-jzon-backend`, `use-yason-backend`, `use-json-serdes-backend` or a `let`.
 
 **HTTP bodies:** `(asdf:load-system "json-protocol/http")` registers `:json` through `http-protocol:register-data-codec` (http-protocol 0.9.0 or later); the codec calls `encode` / `decode`, so it follows `*json-backend*`. `json-protocol/http:register-http-json-codec` registers it again after `http-protocol:unregister-data-codec`. `install-http-json-hooks` is gone.
 
@@ -186,6 +187,10 @@ A method may return any value; one still outside the mapping goes through
 **Python `json.dumps` output (`:style :python`):** Both backends use `write-python-json`. Starting in `json-protocol` 0.3.3, `:ensure-ascii nil` leaves ordinary Unicode characters intact and still escapes lone surrogates as `\uXXXX` in keys and values so the output remains valid UTF-8. Options take `json.dumps` defaults. With no `:style`, any of them selects the Python style; with an explicit `:style :compact` one of them signals `json-encode-error` (0.11.0; `:false-nil` is gone too). With `:stream`, `encode` writes and returns no values in both styles. The options: `:indent` (NIL, an integer or a string), `:item-separator` / `:key-separator` (`", "` and `": "`; `","` with `:indent`), `:ensure-ascii` (T; `\uXXXX`, surrogate pairs above the BMP), `:sort-keys` (code point order), `:allow-nan` (T: `NaN`, `Infinity`). Floats print as Python's `repr` (`1.0`, `1e-05`, `1e+16`, `-0.0`). `encode-to-octets` takes the same options. Tests compare against frozen `json.dumps` output (`tools/gen-python-dumps.py`).
 
 **Surrogates (`\uXXXX` escapes):** a high + low surrogate pair decodes to its code point in planes 1–16, on every backend. A lone surrogate escape, high or low (`"abc\ud83d"`, which Chrome and other JS engines send when a string cuts an emoji in half), decodes to its own code point, as Python's `json.loads` and `JSON.parse` do; on a Lisp without surrogate characters it becomes U+FFFD. Encoding writes surrogate characters as `\uXXXX` escapes, as `JSON.stringify` does, so the output stays valid UTF-8 and decodes back to the same string. On ABCL (`char-code-limit` #x10000) a code point past U+FFFF is its UTF-16 surrogate pair of characters, escaped or raw UTF-8, as `encoding-protocol` 0.12.0 holds it (`encoding-protocol:code-point-string`, `string-code-points`). jzon needs `com.inuoe.jzon` 1.1.4.4 (egao1980/jzon; #37, #29, #43), yason needs `yason` 0.8.3.2 (egao1980/yason; #39, #43). Tests compare every high surrogate and the lone cases against frozen `json.loads` output (`tools/gen-python-surrogates.py`).
+
+0.22.0:
+
+- Loading `json-protocol` registers `:json` with serdes-protocol on the backend in use, the built-in one included (#109). A library depends on `json-protocol` only; the application names a backend system when it wants another one.
 
 0.21.0 (`json-backend-jzon` 0.13.3):
 

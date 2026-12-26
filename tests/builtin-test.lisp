@@ -114,6 +114,18 @@ parse conditions."
       (when inf
         (ok (signals (encode (vector inf)) 'json-encode-error) "no Infinity in JSON")))))
 
+(deftest no-backend-serves-serdes-json ; #109
+  (let ((serdes-protocol:*serdes-format* :xml)
+        (serdes-protocol:*serdes-backend* nil))
+    (with-no-backend
+      (ok (install-serdes-json-hooks))
+      (ok (equalp #(1 :null) (serdes-protocol:decode "[1,null]" :format :json)))
+      (ok (string= "{\"b\":1,\"a\":false}"
+                   (serdes-protocol:encode '(("b" . 1) ("a")) :format :json)))
+      (ok (null *json-backend*) "nothing selected as a side effect"))
+    (ok (eq :xml serdes-protocol:*serdes-format*))
+    (ok (null serdes-protocol:*serdes-backend*))))
+
 (deftest builtin-floats-are-double
   ;; As jzon: every JSON float reads as a DOUBLE-FLOAT, whatever
   ;; *READ-DEFAULT-FLOAT-FORMAT* says; an integer reads as an integer.
