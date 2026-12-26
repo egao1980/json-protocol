@@ -31,7 +31,8 @@
 
 (defsystem "json-protocol/tests"
   :depends-on ("json-protocol" "json-protocol/http" "json-backend-jzon" "json-backend-yason"
-               ((:version "serdes-protocol" "0.7.0") "serdes-protocol/encoding" "serdes-protocol" "0.6.0") (:version "rove" "0.15.0") "rove-fixtures")
+               (:version "serdes-protocol" "0.7.0") "serdes-protocol/encoding"
+               (:version "rove" "0.15.0") "rove-fixtures")
   :pathname "tests"
   :serial t
   :components ((:file "package")
