@@ -30,6 +30,22 @@
     (ok (string= "v" (gethash "k" (first acc))))
     (ok (= 1 (second acc)))))
 
+(deftest json-stream-beside-transfer-encodings
+  ;; serdes-protocol/encoding writes raw Base64; JSON values keep their own
+  ;; framing. Moved from encoding-protocol/tests (0.24.0).
+  (%ensure-jzon)
+  (ok (serdes-protocol:find-backend :base64))
+  (let* ((text (format nil "1~%2~%"))
+         (in (serdes-protocol:make-input-stream (make-string-input-stream text)
+                                                :format :json)))
+    (ok (string= text (with-output-to-string (raw)
+                        (let ((out (serdes-protocol:make-output-stream raw :format :json)))
+                          (serdes-protocol:stream-encode-value out 1)
+                          (serdes-protocol:stream-encode-value out 2)))))
+    (ok (eql 1 (serdes-protocol:stream-decode-value in)))
+    (ok (eql 2 (serdes-protocol:stream-decode-value in)))
+    (ok (eq :eof (serdes-protocol:stream-decode-value in)))))
+
 (deftest event-parser-array
   (%ensure-jzon)
   (let ((events '())

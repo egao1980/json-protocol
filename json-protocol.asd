@@ -1,5 +1,5 @@
 (defsystem "json-protocol"
-  :version "0.21.0"
+  :version "0.21.1"
   :description "CLOS JSON encode/decode protocol for cl-stack (RFC 8259); implements serdes-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -31,7 +31,7 @@
 
 (defsystem "json-protocol/tests"
   :depends-on ("json-protocol" "json-protocol/http" "json-backend-jzon" "json-backend-yason"
-               (:version "serdes-protocol" "0.6.0") (:version "rove" "0.15.0") "rove-fixtures")
+               ((:version "serdes-protocol" "0.7.0") "serdes-protocol/encoding" "serdes-protocol" "0.6.0") (:version "rove" "0.15.0") "rove-fixtures")
   :pathname "tests"
   :serial t
   :components ((:file "package")
