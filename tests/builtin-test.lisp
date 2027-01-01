@@ -229,3 +229,97 @@ parse conditions."
     (let ((value (with-backend (:jzon) (decode (%corpus-document 300)))))
       (ok (string= (with-backend (:jzon) (encode value)) (with-backend (:builtin) (encode value)))
           "a decoded JSON-shaped document"))))
+
+;;; json-protocol#120: the digits are found in scaled integers; the
+;;; definition, in rationals, is the reference.
+
+(defun %reference-digits (x min-digits closest)
+  "(DIGITS POINT), |X| = 0.DIGITS * 10^POINT: the fewest digits, at least
+MIN-DIGITS, that read back as X, straight from the definition."
+  (multiple-value-bind (f e) (integer-decode-float (abs x))
+    (let* ((single (typep x 'single-float))
+           (v (* f (expt 2 e)))
+           (up (/ (expt 2 e) 2))
+           (down (if (and (= f (expt 2 (1- (float-digits x)))) (> e (if single -149 -1074)))
+                     (/ up 2)
+                     up))
+           (low (- v down))
+           (high (+ v up))
+           (point (let ((k (floor (log (float (abs x) 1d0) 10d0))))
+                    (loop while (>= v (expt 10 (1+ k))) do (incf k))
+                    (loop while (< v (expt 10 k)) do (decf k))
+                    (1+ k))))
+      (flet ((inside-p (c) (if (evenp f) (<= low c high) (< low c high))))
+        (loop for length from min-digits
+              do (let* ((scale (expt 10 (- point length)))
+                        (lower (floor v scale))
+                        (upper (1+ lower))
+                        (lower-p (inside-p (* lower scale)))
+                        (upper-p (inside-p (* upper scale)))
+                        (c (cond ((and lower-p upper-p closest) (round v scale))
+                                 (lower-p lower)
+                                 (upper-p upper))))
+                   (when c
+                     (let ((s (format nil "~D" c)))
+                       (return (list (string-right-trim "0" s)
+                                     (+ point (- (length s) length))))))))))))
+
+(defun %text-digits (text)
+  "(DIGITS POINT) of the JSON number TEXT, as %REFERENCE-DIGITS gives them."
+  (let* ((text (string-left-trim "-" text))
+         (e (position #\e text))
+         (mantissa (subseq text 0 e))
+         (dot (or (position #\. mantissa) (length mantissa)))
+         (all (remove #\. mantissa))
+         (start (position #\0 all :test-not #'char=)))
+    (list (string-right-trim "0" (subseq all start))
+          (+ (- dot start) (if e (parse-integer text :start (1+ e)) 0)))))
+
+(defun %float-corpus ()
+  "Floats of both formats: every power of two and of ten with its neighbours,
+the ends of the range, subnormals, short decimals, pseudo-random ones."
+  (let ((floats '()) (seed 120))
+    (labels ((next (n)
+               (setf seed (mod (+ (* seed 6364136223846793005) 1442695040888963407) (expt 2 64)))
+               (mod (ash seed -11) n))
+             (add (significand exponent one)
+               (push (scale-float (float significand one) exponent) floats))
+             (format-floats (one precision min-exponent max-exponent least max-ten)
+               (let ((hidden (expt 2 (1- precision))))
+                 (loop for e from min-exponent to max-exponent
+                       do (add hidden e one)
+                          (add (1+ hidden) e one)
+                          (add (1- (* 2 hidden)) e one)
+                          (add (+ hidden (next hidden)) e one))
+                 (loop for k from 1 to 64
+                       do (push (* k least) floats)
+                          (push (* (1+ (next (1- hidden))) least) floats))
+                 (loop for k from (- max-ten) to max-ten
+                       do (let ((ten (coerce (expt 10 k) (type-of one))))
+                            (push ten floats)
+                            (multiple-value-bind (f e) (integer-decode-float ten)
+                              (add (1+ f) e one)
+                              (add (1- f) e one))))
+                 (loop repeat 500
+                       do (push (/ (float (next 100000) one) 100) floats)))))
+      (format-floats 1d0 53 -1074 971 least-positive-double-float 300)
+      (format-floats 1f0 24 -149 104 least-positive-single-float 36))
+    (remove-if #'zerop floats)))
+
+(deftest float-digits-match-the-definition
+  (let ((corpus (%float-corpus)))
+    (flet ((check (name differ-p)
+             (let ((bad (remove-if-not differ-p corpus)))
+               (ok (null bad)
+                   (format nil "~A: ~D of ~D agree~@[, first ~S~]" name
+                           (- (length corpus) (length bad)) (length corpus) (first bad))))))
+      (with-backend (:builtin)
+        (check "compact" (lambda (x)
+                           (not (equal (%text-digits (encode x))
+                                       (%reference-digits x 2 (typep x 'double-float))))))
+        (check "python" (lambda (x)
+                          (not (equal (%text-digits (encode x :style :python))
+                                      (%reference-digits x 1 t)))))
+        (check "read back" (lambda (x)
+                             (and (typep x 'double-float)
+                                  (not (eql x (decode (encode x)))))))))))

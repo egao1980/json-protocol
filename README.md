@@ -188,6 +188,10 @@ A method may return any value; one still outside the mapping goes through
 
 **Surrogates (`\uXXXX` escapes):** a high + low surrogate pair decodes to its code point in planes 1–16, on every backend. A lone surrogate escape, high or low (`"abc\ud83d"`, which Chrome and other JS engines send when a string cuts an emoji in half), decodes to its own code point, as Python's `json.loads` and `JSON.parse` do; on a Lisp without surrogate characters it becomes U+FFFD. Encoding writes surrogate characters as `\uXXXX` escapes, as `JSON.stringify` does, so the output stays valid UTF-8 and decodes back to the same string. On ABCL (`char-code-limit` #x10000) a code point past U+FFFF is its UTF-16 surrogate pair of characters, escaped or raw UTF-8, as `encoding-protocol` 0.12.0 holds it (`encoding-protocol:code-point-string`, `string-code-points`). jzon needs `com.inuoe.jzon` 1.1.4.4 (egao1980/jzon; #37, #29, #43), yason needs `yason` 0.8.3.2 (egao1980/yason; #39, #43). Tests compare every high surrogate and the lone cases against frozen `json.loads` output (`tools/gen-python-surrogates.py`).
 
+0.22.1:
+
+- Floats encode much faster, with the same text (#120): the shortest digits are found in scaled integers, no longer in ratios. A batch with 408 doubles takes 20 ms instead of 261 ms on Miser in WebAssembly, 0.23 ms instead of 1.1 ms on SBCL.
+
 0.22.0:
 
 - Loading `json-protocol` registers `:json` with serdes-protocol on the backend in use, the built-in one included (#109). A library depends on `json-protocol` only; the application names a backend system when it wants another one.
